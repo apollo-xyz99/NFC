@@ -1,0 +1,1135 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>หนังสือโครงงานจบ ปวช. - ระบบเช็คชื่อนักเรียนด้วยบัตร NFC แบบเรียลไทม์ผ่านคลาวด์</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Sarabun:ital,wght@0,400;0,500;0,600;0,700;1,400&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --font-main: 'TH Sarabun New', 'TH SarabunPSK', 'Sarabun', sans-serif;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      padding: 0;
+      background: #e2e8f0;
+      color: #111827;
+      font-family: var(--font-main);
+      font-size: 16pt;
+      line-height: 1.55;
+    }
+
+    /* แถบเครื่องมือด้านบน (ไม่แสดงตอนพิมพ์) */
+    .toolbar {
+      position: sticky;
+      top: 0;
+      z-index: 1000;
+      background: #0f172a;
+      color: #f8fafc;
+      padding: 12px 24px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      font-family: 'Sarabun', sans-serif;
+      font-size: 14px;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
+    }
+
+    .toolbar-title {
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .toolbar-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .btn {
+      border: none;
+      border-radius: 8px;
+      padding: 8px 14px;
+      font-family: 'Sarabun', sans-serif;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: 0.2s;
+    }
+
+    .btn-primary {
+      background: #0d9488;
+      color: #ffffff;
+    }
+    .btn-primary:hover { background: #0f766e; }
+
+    .btn-edit {
+      background: #f59e0b;
+      color: #111827;
+    }
+    .btn-edit:hover { background: #d97706; color: #fff; }
+
+    .btn-secondary {
+      background: #334155;
+      color: #f1f5f9;
+    }
+    .btn-secondary:hover { background: #475569; }
+
+    /* หน้ากระดาษ A4 สำหรับแสดงบนหน้าจอ */
+    .book-wrapper {
+      max-width: 210mm;
+      margin: 24px auto 48px auto;
+    }
+
+    .page {
+      background: #ffffff;
+      width: 210mm;
+      min-height: 297mm;
+      padding: 25.4mm 25.4mm 25.4mm 38.1mm; /* บน 1" ขวา 1" ล่าง 1" ซ้าย 1.5" */
+      margin-bottom: 20px;
+      box-shadow: 0 10px 30px rgba(15, 23, 42, 0.12);
+      position: relative;
+    }
+
+    .cover-page {
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      text-align: center;
+    }
+
+    .placeholder {
+      background: #fef3c7;
+      color: #92400e;
+      padding: 0 4px;
+      border-radius: 4px;
+      border-bottom: 1px dashed #d97706;
+    }
+
+    h1, h2, h3, h4 {
+      margin: 0;
+      font-weight: 700;
+      color: #000;
+    }
+
+    .chapter-title {
+      text-align: center;
+      font-size: 20pt;
+      font-weight: 700;
+      margin-bottom: 18pt;
+      line-height: 1.4;
+    }
+
+    .section-title {
+      font-size: 16pt;
+      font-weight: 700;
+      margin-top: 14pt;
+      margin-bottom: 6pt;
+    }
+
+    .subsection-title {
+      font-size: 15pt;
+      font-weight: 700;
+      margin-top: 10pt;
+      margin-bottom: 4pt;
+      padding-left: 16pt;
+    }
+
+    p {
+      margin: 0 0 8pt 0;
+      text-align: justify;
+    }
+
+    p.indent {
+      text-indent: 28pt;
+    }
+
+    ul, ol {
+      margin: 4pt 0 10pt 0;
+      padding-left: 34pt;
+    }
+
+    li {
+      margin-bottom: 4pt;
+      text-align: justify;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 10pt 0 14pt 0;
+      font-size: 13.5pt;
+      line-height: 1.4;
+    }
+
+    th, td {
+      border: 1px solid #334155;
+      padding: 6px 8px;
+      vertical-align: top;
+    }
+
+    th {
+      background: #f1f5f9;
+      font-weight: 700;
+      text-align: center;
+    }
+
+    .text-center { text-align: center; }
+    .text-right { text-align: right; }
+
+    .diagram-box {
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      padding: 12px;
+      margin: 12pt 0;
+      background: #f8fafc;
+      text-align: center;
+      page-break-inside: avoid;
+    }
+
+    .figure-caption {
+      font-size: 14pt;
+      font-weight: 700;
+      text-align: center;
+      margin-top: 6pt;
+      margin-bottom: 12pt;
+    }
+
+    .table-caption {
+      font-size: 14pt;
+      font-weight: 700;
+      text-align: left;
+      margin-top: 10pt;
+      margin-bottom: 4pt;
+    }
+
+    .toc-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      margin-bottom: 4pt;
+    }
+    .toc-row.level-1 { font-weight: 700; margin-top: 6pt; }
+    .toc-row.level-2 { padding-left: 20pt; }
+    .toc-dots {
+      flex: 1;
+      border-bottom: 1px dotted #94a3b8;
+      margin: 0 8px;
+    }
+
+    pre.code-block {
+      background: #f8fafc;
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+      padding: 10px 12px;
+      font-family: Consolas, 'Courier New', monospace;
+      font-size: 10pt;
+      line-height: 1.4;
+      white-space: pre-wrap;
+      word-break: break-word;
+      margin: 8pt 0 12pt 0;
+    }
+
+    .sign-grid {
+      width: 100%;
+      margin-top: 20pt;
+      border: none;
+    }
+    .sign-grid td {
+      border: none;
+      padding: 14px 6px;
+      text-align: center;
+    }
+
+    .page-break {
+      page-break-after: always;
+      break-after: page;
+    }
+
+    /* โหมดพิมพ์ A4 */
+    @media print {
+      @page {
+        size: A4 portrait;
+        margin: 25.4mm 25.4mm 25.4mm 38.1mm;
+      }
+
+      body {
+        background: #ffffff;
+      }
+
+      .no-print {
+        display: none !important;
+      }
+
+      .book-wrapper {
+        max-width: none;
+        margin: 0;
+      }
+
+      .page {
+        width: auto;
+        min-height: auto;
+        padding: 0;
+        margin: 0;
+        box-shadow: none;
+        page-break-after: always;
+        break-after: page;
+      }
+
+      .page:last-child {
+        page-break-after: auto;
+        break-after: auto;
+      }
+
+      .placeholder {
+        background: transparent;
+        color: #000000;
+        border-bottom: none;
+        padding: 0;
+      }
+
+      table {
+        page-break-inside: auto;
+      }
+      tr {
+        page-break-inside: avoid;
+      }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- แถบเครื่องมือด้านบน -->
+  <div class="toolbar no-print">
+    <div class="toolbar-title">
+      <span>📘 หนังสือโครงงานจบ ปวช. (ฉบับสมบูรณ์พร้อมพิมพ์ A4)</span>
+      <span id="edit-status" style="font-size:12px; background:#1e293b; padding:3px 8px; border-radius:6px; color:#94a3b8;">โหมดอ่าน</span>
+    </div>
+    <div class="toolbar-actions">
+      <button type="button" class="btn btn-edit" onclick="toggleEditMode()">✏️ แก้ไขข้อความ/ชื่อในหน้านี้</button>
+      <button type="button" class="btn btn-primary" onclick="window.print()">🖨️ พิมพ์รูปเล่ม / บันทึกเป็น PDF</button>
+      <button type="button" class="btn btn-secondary" onclick="scrollToChapter('chap1')">บทที่ 1</button>
+      <button type="button" class="btn btn-secondary" onclick="scrollToChapter('chap3')">บทที่ 3</button>
+      <button type="button" class="btn btn-secondary" onclick="scrollToChapter('chap4')">บทที่ 4</button>
+      <button type="button" class="btn btn-secondary" onclick="scrollToChapter('chap5')">บทที่ 5</button>
+    </div>
+  </div>
+
+  <div class="book-wrapper" id="book-content">
+
+    <!-- ==================== 1. หน้าปกนอก ==================== -->
+    <section class="page cover-page">
+      <div style="margin-top: 20pt;">
+        <div style="font-size: 18pt; font-weight: 700; margin-bottom: 24pt;">รายงานโครงงานวิชาชีพ</div>
+        <h1 style="font-size: 21pt; line-height: 1.45; margin-bottom: 10pt;">
+          ระบบเช็คชื่อนักเรียนด้วยบัตร NFC แบบเรียลไทม์ผ่านคลาวด์<br>ร่วมกับ ESP32 และเว็บแอปพลิเคชัน
+        </h1>
+        <div style="font-size: 16pt; font-weight: 600; color: #334155;">
+          (Real-time NFC Student Attendance System via Cloud with ESP32 and Web Application)
+        </div>
+      </div>
+
+      <div style="margin: 30pt 0;">
+        <div style="font-size: 16pt; font-weight: 700; margin-bottom: 8pt;">จัดทำโดย</div>
+        <div style="font-size: 16pt; line-height: 1.8;">
+          1. <span class="placeholder">[นาย/นางสาว ชื่อ-นามสกุล ผู้จัดทำคนที่ 1]</span> &nbsp;&nbsp;รหัสประจำตัว <span class="placeholder">[6XXXXXXXXXX]</span><br>
+          2. <span class="placeholder">[นาย/นางสาว ชื่อ-นามสกุล ผู้จัดทำคนที่ 2]</span> &nbsp;&nbsp;รหัสประจำตัว <span class="placeholder">[6XXXXXXXXXX]</span>
+        </div>
+      </div>
+
+      <div style="margin-bottom: 20pt; font-size: 16pt; line-height: 1.7;">
+        <div style="font-weight: 700; margin-bottom: 14pt;">
+          เสนอต่อ<br>
+          <span style="font-weight: 400;"><span class="placeholder">[ชื่อ-นามสกุล ครูที่ปรึกษาโครงงาน]</span></span>
+        </div>
+        <div>
+          โครงงานนี้เป็นส่วนหนึ่งของการศึกษาตามหลักสูตรประกาศนียบัตรวิชาชีพ (ปวช.)<br>
+          สาขาวิชา <span class="placeholder">[คอมพิวเตอร์ธุรกิจ / เทคโนโลยีธุรกิจดิจิทัล]</span><br>
+          <span class="placeholder">[ชื่อวิทยาลัย / สถานศึกษา]</span><br>
+          ปีการศึกษา 2569
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 2. หน้าอนุมัติโครงงาน ==================== -->
+    <section class="page">
+      <div class="chapter-title" style="margin-bottom: 24pt;">หน้าอนุมัติโครงงาน</div>
+
+      <table style="border: none; font-size: 16pt;">
+        <tr>
+          <td style="border: none; width: 32%; font-weight: 700;">หัวข้อโครงงาน</td>
+          <td style="border: none;">ระบบเช็คชื่อนักเรียนด้วยบัตร NFC แบบเรียลไทม์ผ่านคลาวด์ร่วมกับ ESP32 และเว็บแอปพลิเคชัน</td>
+        </tr>
+        <tr>
+          <td style="border: none; font-weight: 700;">ผู้จัดทำโครงงาน</td>
+          <td style="border: none;">
+            1. <span class="placeholder">[นาย/นางสาว ชื่อ-นามสกุล ผู้จัดทำคนที่ 1]</span><br>
+            2. <span class="placeholder">[นาย/นางสาว ชื่อ-นามสกุล ผู้จัดทำคนที่ 2]</span>
+          </td>
+        </tr>
+        <tr>
+          <td style="border: none; font-weight: 700;">ระดับชั้น / สาขาวิชา</td>
+          <td style="border: none;">ประกาศนียบัตรวิชาชีพ (ปวช.3) สาขาวิชา <span class="placeholder">[คอมพิวเตอร์ธุรกิจ / เทคโนโลยีธุรกิจดิจิทัล]</span></td>
+        </tr>
+        <tr>
+          <td style="border: none; font-weight: 700;">สถานศึกษา</td>
+          <td style="border: none;"><span class="placeholder">[ชื่อวิทยาลัย / สถานศึกษา]</span></td>
+        </tr>
+        <tr>
+          <td style="border: none; font-weight: 700;">ปีการศึกษา</td>
+          <td style="border: none;">2569</td>
+        </tr>
+      </table>
+
+      <p style="margin-top: 20pt; text-align: center; font-weight: 700;">
+        คณะกรรมการสอบโครงงานได้พิจารณาอนุมัติให้โครงงานฉบับนี้เป็นส่วนหนึ่งของการศึกษา<br>
+        ตามหลักสูตรประกาศนียบัตรวิชาชีพ (ปวช.) สำนักงานคณะกรรมการการอาชีวศึกษา
+      </p>
+
+      <table class="sign-grid" style="margin-top: 30pt; font-size: 15pt;">
+        <tr>
+          <td style="width: 55%;">ลงชื่อ ............................................................ ครูที่ปรึกษาโครงงาน<br>( <span class="placeholder">[ชื่อ-นามสกุล ครูที่ปรึกษา]</span> )</td>
+          <td style="width: 45%;">วันที่ ........ / ................ / ............</td>
+        </tr>
+        <tr>
+          <td>ลงชื่อ ............................................................ กรรมการผู้ทรงคุณวุฒิ<br>( <span class="placeholder">[ชื่อ-นามสกุล กรรมการ 1]</span> )</td>
+          <td>วันที่ ........ / ................ / ............</td>
+        </tr>
+        <tr>
+          <td>ลงชื่อ ............................................................ กรรมการผู้ทรงคุณวุฒิ<br>( <span class="placeholder">[ชื่อ-นามสกุล กรรมการ 2]</span> )</td>
+          <td>วันที่ ........ / ................ / ............</td>
+        </tr>
+        <tr>
+          <td>ลงชื่อ ............................................................ หัวหน้าแผนกวิชา<br>( <span class="placeholder">[ชื่อ-นามสกุล หัวหน้าแผนก]</span> )</td>
+          <td>วันที่ ........ / ................ / ............</td>
+        </tr>
+      </table>
+    </section>
+
+    <!-- ==================== 3. บทคัดย่อ ==================== -->
+    <section class="page">
+      <div class="chapter-title">บทคัดย่อ</div>
+
+      <table style="border: none; font-size: 15.5pt; margin-bottom: 14pt;">
+        <tr>
+          <td style="border: none; width: 25%; font-weight: 700; padding: 2px 4px;">ชื่อโครงงาน</td>
+          <td style="border: none; padding: 2px 4px;">ระบบเช็คชื่อนักเรียนด้วยบัตร NFC แบบเรียลไทม์ผ่านคลาวด์ร่วมกับ ESP32 และเว็บแอปพลิเคชัน</td>
+        </tr>
+        <tr>
+          <td style="border: none; font-weight: 700; padding: 2px 4px;">ผู้จัดทำ</td>
+          <td style="border: none; padding: 2px 4px;"><span class="placeholder">[ชื่อ-นามสกุล ผู้จัดทำ]</span></td>
+        </tr>
+        <tr>
+          <td style="border: none; font-weight: 700; padding: 2px 4px;">ครูที่ปรึกษา</td>
+          <td style="border: none; padding: 2px 4px;"><span class="placeholder">[ชื่อ-นามสกุล ครูที่ปรึกษาโครงงาน]</span></td>
+        </tr>
+        <tr>
+          <td style="border: none; font-weight: 700; padding: 2px 4px;">สาขาวิชา</td>
+          <td style="border: none; padding: 2px 4px;"><span class="placeholder">[สาขาวิชา]</span> &nbsp;&nbsp;ปีการศึกษา 2569</td>
+        </tr>
+      </table>
+
+      <p class="indent">
+        โครงงานนี้มีวัตถุประสงค์เพื่อ 1) ออกแบบและพัฒนาเครื่องอ่านบัตร NFC ด้วยไมโครคอนโทรลเลอร์ ESP32 ร่วมกับโมดูล PN532 สำหรับบันทึกเวลาเข้า-ออกของนักเรียน 2) พัฒนาฐานข้อมูลบนระบบคลาวด์และเว็บแอปพลิเคชันแบบเรียลไทม์ที่แสดงผลทันทีเมื่อมีการแตะบัตร และ 3) อำนวยความสะดวกให้แก่นักเรียนและผู้ดูแลระบบในการตรวจสอบสถิติการมาเรียน ผูกบัตรอัตโนมัติ และออกรายงานประเมินผลการผ่านเกณฑ์เป็นไฟล์ Excel (.CSV) และ PDF ได้อย่างเป็นระบบ
+      </p>
+      <p class="indent">
+        การพัฒนาระบบแบ่งออกเป็น 3 ส่วนหลัก ได้แก่ <b>1) ส่วนฮาร์ดแวร์และเฟิร์มแวร์</b> ใช้บอร์ด ESP32 เชื่อมต่อโมดูล Grove NFC (PN532) ผ่านบัส I2C (ขา GPIO 21 และ 22) อ่านค่า UID ของบัตรและส่งข้อมูลผ่านเครือข่าย Wi-Fi ด้วยโปรโตคอล HTTPS ไปยังฟังก์ชัน RPC บนฐานข้อมูล <b>2) ส่วนคลาวด์และฐานข้อมูล</b> พัฒนาบนแพลตฟอร์ม Supabase (PostgreSQL) ประกอบด้วยตาราง <code>students</code>, <code>attendance</code>, <code>live_scans</code>, <code>unknown_scans</code>, <code>system_settings</code> และ <code>system_backups</code> พร้อมฟังก์ชัน <code>record_scan</code> ที่ควบคุมช่วงเวลาสแกนเข้า (05:00–07:50 น.) ช่วงเวลาสแกนออก (12:00–19:00 น.) ป้องกันการสแกนในวันเสาร์-อาทิตย์ และรองรับโหมดจำลองเวลาเพื่อการทดสอบ <b>3) ส่วนเว็บแอปพลิเคชัน</b> พัฒนาด้วย HTML5, Tailwind CSS และ JavaScript แบ่งเป็น 3 มุมมอง คือ หน้าจอแสดงผลสแกนสด (Live Scan Display Kiosk) พอร์ทัลนักเรียนสำหรับดูปฏิทินและสถิติรายบุคคล และแผงควบคุมผู้ดูแลระบบที่รองรับปฏิทินภาพรวม การผูกบัตรความเร็วสูง (Fast NFC Pairing) การนำเข้าข้อมูลชุดใหญ่ การสำรองและกู้คืนข้อมูล รวมถึงศูนย์รายงานและส่งออกข้อมูลที่กำหนดเกณฑ์วันผ่านและพิมพ์แยกกลุ่มได้
+      </p>
+      <p class="indent">
+        ผลการทดสอบระบบด้วยวิธี Black-box Testing ในทุกกรณีทดสอบ พบว่าระบบสามารถอ่านรหัส UID และส่งผลขึ้นหน้าจอ Kiosk ได้แบบเรียลไทม์ ตรวจสอบเงื่อนไขช่วงเวลา วันหยุด และการเช็คชื่อเข้า-ออกได้ถูกต้องครบถ้วนร้อยละ 100 สามารถลดความผิดพลาดจากการเช็คชื่อด้วยกระดาษ และช่วยจัดทำรายงานสรุปผลได้อย่างรวดเร็วและแม่นยำ
+      </p>
+
+      <p style="margin-top: 16pt;"><b>คำสำคัญ:</b> ระบบเช็คชื่อ, NFC, ESP32, PN532, Supabase Realtime, เว็บแอปพลิเคชัน</p>
+    </section>
+
+    <!-- ==================== 4. กิตติกรรมประกาศ ==================== -->
+    <section class="page">
+      <div class="chapter-title">กิตติกรรมประกาศ</div>
+
+      <p class="indent">
+        โครงงานระดับประกาศนียบัตรวิชาชีพ (ปวช.) เรื่อง ระบบเช็คชื่อนักเรียนด้วยบัตร NFC แบบเรียลไทม์ผ่านคลาวด์ร่วมกับ ESP32 และเว็บแอปพลิเคชัน ฉบับนี้สำเร็จลุล่วงไปได้ด้วยดี ด้วยความกรุณาและความช่วยเหลือจากบุคคลหลายท่าน ผู้จัดทำขอกราบขอบพระคุณ <span class="placeholder">[ชื่อ-นามสกุล ครูที่ปรึกษาโครงงาน]</span> ครูที่ปรึกษาโครงงาน ที่ได้กรุณาให้คำปรึกษา แนะนำแนวทางการแก้ไขปัญหาเชิงเทคนิค และตรวจทานเอกสารรายงานโครงงานมาโดยตลอด
+      </p>
+      <p class="indent">
+        ขอขอบพระคุณผู้บริหาร และคณาจารย์ประจำสาขาวิชา <span class="placeholder">[ชื่อสาขาวิชา]</span> แห่ง <span class="placeholder">[ชื่อวิทยาลัย / สถานศึกษา]</span> ที่ให้ความอนุเคราะห์ด้านความรู้ อุปกรณ์ สถานที่ และสนับสนุนการดำเนินงานโครงงานจนสำเร็จสมบูรณ์
+      </p>
+      <p class="indent">
+        ขอขอบคุณเพื่อนร่วมชั้นเรียนและผู้ร่วมทดสอบระบบทุกท่าน ที่ช่วยสละเวลาทดลองใช้งานระบบและให้ข้อเสนอแนะที่เป็นประโยชน์ในการปรับปรุงการทำงานของระบบ และขอกราบขอบพระคุณบิดา มารดา และครอบครัว ที่เป็นกำลังใจและให้การสนับสนุนตลอดระยะเวลาการศึกษา
+      </p>
+      <p class="indent">
+        คณะผู้จัดทำหวังเป็นอย่างยิ่งว่าโครงงานฉบับนี้จะเป็นประโยชน์ต่อสถานศึกษา ครูผู้สอน นักเรียน และผู้สนใจนำไปศึกษาพัฒนาต่อยอดในอนาคตต่อไป
+      </p>
+
+      <div style="margin-top: 40pt; text-align: right; padding-right: 30pt;">
+        คณะผู้จัดทำ<br>
+        <span class="placeholder">[เดือน ปี พ.ศ. 2569]</span>
+      </div>
+    </section>
+
+    <!-- ==================== 5. สารบัญ ==================== -->
+    <section class="page">
+      <div class="chapter-title">สารบัญ</div>
+
+      <div class="toc-row level-1"><span>เรื่อง</span><span>หน้า</span></div>
+
+      <div class="toc-row level-1"><span>บทคัดย่อ</span><span class="toc-dots"></span><span>ก</span></div>
+      <div class="toc-row level-1"><span>กิตติกรรมประกาศ</span><span class="toc-dots"></span><span>ข</span></div>
+      <div class="toc-row level-1"><span>สารบัญ</span><span class="toc-dots"></span><span>ค</span></div>
+
+      <div class="toc-row level-1"><span>บทที่ 1 บทนำ</span><span class="toc-dots"></span><span>1</span></div>
+      <div class="toc-row level-2"><span>1.1 ความเป็นมาและความสำคัญของปัญหา</span><span class="toc-dots"></span><span>1</span></div>
+      <div class="toc-row level-2"><span>1.2 วัตถุประสงค์ของโครงงาน</span><span class="toc-dots"></span><span>1</span></div>
+      <div class="toc-row level-2"><span>1.3 ขอบเขตของโครงงาน</span><span class="toc-dots"></span><span>2</span></div>
+      <div class="toc-row level-2"><span>1.4 ประโยชน์ที่คาดว่าจะได้รับ</span><span class="toc-dots"></span><span>3</span></div>
+      <div class="toc-row level-2"><span>1.5 นิยามศัพท์เฉพาะ</span><span class="toc-dots"></span><span>3</span></div>
+
+      <div class="toc-row level-1"><span>บทที่ 2 เอกสารและทฤษฎีที่เกี่ยวข้อง</span><span class="toc-dots"></span><span>4</span></div>
+      <div class="toc-row level-2"><span>2.1 เทคโนโลยี NFC และโมดูล PN532</span><span class="toc-dots"></span><span>4</span></div>
+      <div class="toc-row level-2"><span>2.2 ไมโครคอนโทรลเลอร์ ESP32 และการสื่อสารไร้สาย</span><span class="toc-dots"></span><span>4</span></div>
+      <div class="toc-row level-2"><span>2.3 ระบบจำลองฮาร์ดแวร์ (Velxio / Wokwi)</span><span class="toc-dots"></span><span>4</span></div>
+      <div class="toc-row level-2"><span>2.4 เทคโนโลยีการพัฒนาเว็บแอปพลิเคชัน</span><span class="toc-dots"></span><span>5</span></div>
+      <div class="toc-row level-2"><span>2.5 ระบบฐานข้อมูลคลาวด์ Supabase</span><span class="toc-dots"></span><span>5</span></div>
+      <div class="toc-row level-2"><span>2.6 โครงงานและงานวิจัยที่เกี่ยวข้อง</span><span class="toc-dots"></span><span>5</span></div>
+
+      <div class="toc-row level-1"><span>บทที่ 3 วิธีการดำเนินงาน</span><span class="toc-dots"></span><span>6</span></div>
+      <div class="toc-row level-2"><span>3.1 อุปกรณ์และเครื่องมือที่ใช้ในการพัฒนา</span><span class="toc-dots"></span><span>6</span></div>
+      <div class="toc-row level-2"><span>3.2 สถาปัตยกรรมระบบและการต่อวงจร</span><span class="toc-dots"></span><span>7</span></div>
+      <div class="toc-row level-2"><span>3.3 การออกแบบฐานข้อมูล (Data Dictionary)</span><span class="toc-dots"></span><span>8</span></div>
+      <div class="toc-row level-2"><span>3.4 การออกแบบตรรกะและฟังก์ชันฝั่งเซิร์ฟเวอร์</span><span class="toc-dots"></span><span>10</span></div>
+      <div class="toc-row level-2"><span>3.5 การออกแบบส่วนติดต่อผู้ใช้งาน (UI/UX Design)</span><span class="toc-dots"></span><span>10</span></div>
+      <div class="toc-row level-2"><span>3.6 แผนการดำเนินงานโครงงาน</span><span class="toc-dots"></span><span>11</span></div>
+
+      <div class="toc-row level-1"><span>บทที่ 4 ผลการดำเนินงานและการทดสอบระบบ</span><span class="toc-dots"></span><span>12</span></div>
+      <div class="toc-row level-2"><span>4.1 ผลการพัฒนาส่วนฮาร์ดแวร์และเฟิร์มแวร์</span><span class="toc-dots"></span><span>12</span></div>
+      <div class="toc-row level-2"><span>4.2 ผลการพัฒนาเว็บแอปพลิเคชัน</span><span class="toc-dots"></span><span>12</span></div>
+      <div class="toc-row level-2"><span>4.3 ผลการทดสอบการทำงานของระบบ (Black-box Testing)</span><span class="toc-dots"></span><span>13</span></div>
+      <div class="toc-row level-2"><span>4.4 ผลการประเมินความพึงพอใจของผู้ใช้งาน</span><span class="toc-dots"></span><span>14</span></div>
+
+      <div class="toc-row level-1"><span>บทที่ 5 สรุปผลการดำเนินงาน อภิปรายผล และข้อเสนอแนะ</span><span class="toc-dots"></span><span>15</span></div>
+      <div class="toc-row level-2"><span>5.1 สรุปผลการดำเนินงาน</span><span class="toc-dots"></span><span>15</span></div>
+      <div class="toc-row level-2"><span>5.2 อภิปรายผลและปัญหาอุปสรรคที่พบ</span><span class="toc-dots"></span><span>15</span></div>
+      <div class="toc-row level-2"><span>5.3 ข้อเสนอแนะเพื่อการพัฒนาต่อยอด</span><span class="toc-dots"></span><span>15</span></div>
+
+      <div class="toc-row level-1"><span>บรรณานุกรม</span><span class="toc-dots"></span><span>16</span></div>
+      <div class="toc-row level-1"><span>ภาคผนวก</span><span class="toc-dots"></span><span>17</span></div>
+    </section>
+
+    <!-- ==================== บทที่ 1 ==================== -->
+    <section class="page" id="chap1">
+      <div class="chapter-title">บทที่ 1<br>บทนำ</div>
+
+      <div class="section-title">1.1 ความเป็นมาและความสำคัญของปัญหา</div>
+      <p class="indent">
+        ในสถานศึกษาระดับอาชีวศึกษา การบันทึกเวลาเข้าเรียนและเลิกเรียนของนักเรียนถือเป็นข้อมูลพื้นฐานที่มีความสำคัญอย่างยิ่งต่อการติดตามความสม่ำเสมอในการมาเรียน การดูแลความประพฤติ และการประเมินเกณฑ์การมีสิทธิ์สอบของรายวิชาต่างๆ ในอดีตกระบวนการเช็คชื่อมักอาศัยการขานชื่อทีละคนหรือการเซ็นชื่อลงในสมุดบันทึก ซึ่งก่อให้เกิดปัญหาหลายประการ ได้แก่ ใช้เวลานานในช่วงเริ่มต้นคาบเรียน เสี่ยงต่อการลงชื่อแทนกัน เอกสารกระดาษชำรุดหรือสูญหายได้ง่าย และภาระงานของครูผู้สอนในการนำข้อมูลดิบมาคำนวณสรุปผลรวมจำนวนวันมาเรียนในช่วงปลายภาคเรียน
+      </p>
+      <p class="indent">
+        ในปัจจุบันเทคโนโลยี Internet of Things (IoT) และการระบุตัวตนด้วยคลื่นวิทยุระยะใกล้แบบ NFC (Near Field Communication) ได้รับการพัฒนาให้มีราคาประหยัด รวดเร็ว และมีความปลอดภัยสูง เนื่องจากบัตร NFC แต่ละใบมีรหัสประจำตัวเฉพาะ (UID) จากโรงงานที่ไม่ซ้ำกัน เมื่อนำโมดูลอ่านบัตร NFC (PN532) มาทำงานร่วมกับบอร์ดไมโครคอนโทรลเลอร์ ESP32 ที่มีโมดูล Wi-Fi ในตัว และเชื่อมต่อกับฐานข้อมูลคลาวด์ที่รองรับการทำงานแบบเรียลไทม์ (Supabase Realtime) จะทำให้เมื่อนักเรียนแตะบัตรที่เครื่องอ่าน ข้อมูลชื่อ รูปถ่าย และเวลาเข้า-ออกจะปรากฏขึ้นบนหน้าจอมอนิเตอร์และบันทึกเก็บไว้ในคลาวด์ทันที
+      </p>
+      <p class="indent">
+        ด้วยเหตุนี้ คณะผู้จัดทำจึงได้พัฒนา <b>“ระบบเช็คชื่อนักเรียนด้วยบัตร NFC แบบเรียลไทม์ผ่านคลาวด์ร่วมกับ ESP32 และเว็บแอปพลิเคชัน”</b> เพื่อแก้ปัญหาความล่าช้าและความผิดพลาดของการเช็คชื่อแบบเดิม ควบคุมกฎระเบียบช่วงเวลาเข้า-ออกได้อย่างแม่นยำ พร้อมทั้งมีหน้าจอสำหรับนักเรียนตรวจสอบสถิติตนเองและเครื่องมือสำหรับผู้ดูแลระบบในการออกรายงานประเมินผลได้อย่างครบวงจร
+      </p>
+
+      <div class="section-title">1.2 วัตถุประสงค์ของโครงงาน</div>
+      <ol>
+        <li>เพื่อออกแบบและพัฒนาชุดเครื่องอ่านบัตร NFC ด้วยไมโครคอนโทรลเลอร์ ESP32 ร่วมกับโมดูล PN532 ที่สามารถอ่านรหัสบัตร (UID) และส่งข้อมูลไปยังระบบคลาวด์ผ่านเครือข่าย Wi-Fi ได้อย่างมีประสิทธิภาพ</li>
+        <li>เพื่อพัฒนาฐานข้อมูลบนระบบคลาวด์ (Supabase) และเว็บแอปพลิเคชันที่สามารถแสดงผลการสแกนเข้า-ออกของนักเรียนแบบเรียลไทม์</li>
+        <li>เพื่อสร้างระบบพอร์ทัลนักเรียนและแผงควบคุมผู้ดูแลระบบที่รองรับการจัดการข้อมูลนักเรียน การผูกบัตรอัตโนมัติ การสำรองข้อมูล และการออกรายงานสรุปเกณฑ์จำนวนวันผ่านเป็นไฟล์ Excel (.CSV) และ PDF</li>
+      </ol>
+
+      <div class="section-title">1.3 ขอบเขตของโครงงาน</div>
+      <div class="subsection-title">1.3.1 ขอบเขตด้านฮาร์ดแวร์และเฟิร์มแวร์</div>
+      <ul>
+        <li>ใช้บอร์ดไมโครคอนโทรลเลอร์ ESP32 เชื่อมต่อกับโมดูล Grove NFC (ชิป PN532) ผ่านบัส I2C ที่ขา GPIO 21 (SDA) และ GPIO 22 (SCL)</li>
+        <li>พัฒนาเฟิร์มแวร์ด้วยภาษา C++ (ไฟล์ <code>sketch.ino</code>) รองรับทั้งการทดสอบบนตัวจำลองวงจร Velxio / Wokwi และบอร์ดอุปกรณ์จริง</li>
+      </ul>
+
+      <div class="subsection-title">1.3.2 ขอบเขตด้านเงื่อนไขเวลาและกฎเกณฑ์การเช็คชื่อ</div>
+      <ul>
+        <li><b>รอบเช้า (เช็คเข้า):</b> เปิดรับการสแกนช่วงเวลา <b>05:00 – 07:50 น.</b> ตามเวลาประเทศไทย (Asia/Bangkok)</li>
+        <li><b>รอบบ่าย/เย็น (เช็คออก):</b> เปิดรับการสแกนช่วงเวลา <b>12:00 – 19:00 น.</b> โดยต้องมีประวัติการสแกนเข้าในช่วงเช้ามาก่อน (หากเช้าไม่มา เย็นจะไม่เช็คชื่อ) และมีระบบหน่วงเวลาป้องกันการแตะซ้ำเร็วเกินไปภายใน 5 วินาที</li>
+        <li><b>ช่วงเวลานอกเหนือจากที่กำหนด:</b> ระบบปฏิเสธการนับวันและส่งสถานะแจ้งเตือน <code>invalid_time</code></li>
+        <li><b>วันหยุดสุดสัปดาห์:</b> วันเสาร์และวันอาทิตย์ระบบไม่อนุญาตให้สแกนเช็คชื่อ</li>
+        <li><b>บัตรที่ไม่รู้จัก:</b> หากบัตรยังไม่ได้ผูกกับนักเรียน ระบบจะส่งข้อมูลเข้าตาราง <code>unknown_scans</code> เพื่อให้แอดมินผูกบัตรได้อย่างรวดเร็ว</li>
+      </ul>
+
+      <div class="subsection-title">1.3.3 ขอบเขตด้านเว็บแอปพลิเคชัน</div>
+      <ul>
+        <li><b>1. หน้าแสดงผลสแกนสด (Live Scan Display Kiosk):</b> แสดงภาพถ่าย ชื่อ รหัส ระดับชั้น แผนก เวลาสแกน จำนวนวันสะสม เสียงสังเคราะห์ Web Audio API และประวัติสแกนวันนี้แบบเรียลไทม์</li>
+        <li><b>2. หน้านักเรียน (Student Portal):</b> เข้าสู่ระบบด้วย Username/รหัสนักเรียนและรหัสผ่าน ดูปฏิทินรายเดือน คำนวณสถิติตามช่วงวันที่ เปลี่ยนรหัสผ่าน และพิมพ์ใบสรุปสถิติเป็น PDF</li>
+        <li><b>3. หน้าจัดการระบบ (Admin Console):</b> ล็อกอินด้วย Supabase Auth ประกอบด้วย 7 เมนูย่อย ได้แก่ ปฏิทินสถิติภาพรวม, จัดการรายชื่อนักเรียน, โหมดผูกบัตรด่วน (Fast NFC Pairing), นำเข้าชุดใหญ่ (Bulk Import), ศูนย์รายงานและส่งออกข้อมูล (กำหนดวันผ่านและพิมพ์แยกกลุ่มผ่าน/ไม่ผ่าน), ศูนย์สำรองและกู้คืนข้อมูล, และเครื่องมือจำลองเวลา (Dev Tools)</li>
+      </ul>
+
+      <div class="section-title">1.4 ประโยชน์ที่คาดว่าจะได้รับ</div>
+      <ol>
+        <li>ลดระยะเวลาและความผิดพลาดในการเช็คชื่อ และป้องกันปัญหาการลงชื่อแทนกันได้</li>
+        <li>นักเรียนสามารถตรวจสอบสถิติเวลาเข้า-ออกของตนเองได้อย่างโปร่งใส</li>
+        <li>ครูและฝ่ายวิชาการสามารถติดตามสถิติรายวันและส่งออกรายงานประเมินเกณฑ์ผ่าน-ไม่ผ่านเป็นไฟล์ PDF และ Excel เพื่อนำไปใช้งานต่อได้ทันที</li>
+        <li>มีระบบสำรองข้อมูลรายวันทั้งบนคลาวด์และไฟล์ .JSON ช่วยป้องกันการสูญหายของข้อมูล</li>
+      </ol>
+
+      <div class="section-title">1.5 นิยามศัพท์เฉพาะ</div>
+      <ul>
+        <li><b>NFC (Near Field Communication):</b> เทคโนโลยีสื่อสารไร้สายระยะใกล้ความถี่ 13.56 MHz</li>
+        <li><b>UID (Unique Identifier):</b> รหัสประจำตัวเฉพาะของบัตร NFC ในรูปแบบเลขฐานสิบหก เช่น <code>9B D3 7A 6F</code></li>
+        <li><b>Supabase:</b> แพลตฟอร์ม Backend-as-a-Service (BaaS) ที่ใช้ฐานข้อมูล PostgreSQL พร้อมระบบ Auth, Storage และ Realtime</li>
+        <li><b>Realtime:</b> การอัปเดตข้อมูลบนหน้าเว็บทันทีที่ฐานข้อมูลเปลี่ยนแปลงโดยไม่ต้องกดรีเฟรช</li>
+        <li><b>Kiosk Mode:</b> หน้าจอแสดงผลสาธารณะที่ติดตั้งประจำจุดสแกนบัตร</li>
+      </ul>
+    </section>
+
+    <!-- ==================== บทที่ 2 ==================== -->
+    <section class="page">
+      <div class="chapter-title">บทที่ 2<br>เอกสารและทฤษฎีที่เกี่ยวข้อง</div>
+
+      <div class="section-title">2.1 เทคโนโลยี NFC (Near Field Communication) และโมดูล PN532</div>
+      <p class="indent">
+        NFC เป็นมาตรฐานการสื่อสารไร้สายระยะใกล้ (ระยะประมาณ 1–10 เซนติเมตร) ที่ทำงานบนคลื่นความถี่วิทยุ 13.56 MHz พัฒนาต่อยอดมาจากเทคโนโลยี RFID โดยในโครงงานนี้เลือกใช้โมดูล <b>Grove NFC ที่ใช้ชิป PN532</b> ของบริษัท NXP Semiconductors รองรับบัตรมาตรฐาน ISO/IEC 14443 Type A และ Type B มีความเสถียรในการอ่านค่า UID สามารถสื่อสารกับไมโครคอนโทรลเลอร์ผ่านพอร์ต I2C, SPI และ UART ได้ ซึ่งในโครงงานนี้เลือกใช้โปรโตคอล <b>I2C (Inter-Integrated Circuit)</b> เพราะใช้สายรับ-ส่งข้อมูลเพียง 2 เส้น (SDA และ SCL) ช่วยประหยัดขาพอร์ตของไมโครคอนโทรลเลอร์
+      </p>
+
+      <div class="section-title">2.2 ไมโครคอนโทรลเลอร์ ESP32 และการสื่อสารไร้สาย</div>
+      <p class="indent">
+        ESP32 เป็นไมโครคอนโทรลเลอร์ประสิทธิภาพสูงตระกูล Xtensa Dual-Core 32-bit จากบริษัท Espressif Systems ที่มีโมดูล Wi-Fi (802.11 b/g/n) และ Bluetooth Built-in ทำงานที่ระดับแรงดันลอจิก 3.3 โวลต์ และมีหน่วยความจำ Flash ขนาด 4 MB ในโครงงานนี้เขียนโปรแกรมควบคุมด้วยภาษา C++ ผ่านไลบรารี <code>WiFi.h</code>, <code>WiFiClientSecure.h</code> และ <code>HTTPClient.h</code> เพื่อเชื่อมต่ออินเทอร์เน็ตและส่งคำขอแบบ HTTPS POST ไปยังคลาวด์เซิร์ฟเวอร์
+      </p>
+
+      <div class="section-title">2.3 ระบบจำลองฮาร์ดแวร์ (Velxio / Wokwi)</div>
+      <p class="indent">
+        ในการพัฒนาและทดสอบระบบจำลองฮาร์ดแวร์ โครงงานนี้ได้ใช้แพลตฟอร์ม <b>Velxio / Wokwi</b> ซึ่งเป็นเครื่องมือจำลองการทำงานของบอร์ด ESP32 และโมดูล PN532 แบบเสมือนจริง สามารถจำลองการต่อวงจร I2C การเชื่อมต่อ Wi-Fi ผ่านเครือข่ายจำลอง <code>Wokwi-GUEST</code> และการกดปุ่ม <i>Place / remove card</i> เพื่อส่งสัญญาณ UID จริงออกสู่อินเทอร์เน็ตได้เช่นเดียวกับฮาร์ดแวร์จริง
+      </p>
+
+      <div class="section-title">2.4 เทคโนโลยีการพัฒนาเว็บแอปพลิเคชัน</div>
+      <ul>
+        <li><b>HTML5 และ Tailwind CSS:</b> ใช้สร้างโครงสร้างและจัดรูปแบบส่วนติดต่อผู้ใช้งานให้เป็น Responsive Web Design รองรับทั้งหน้าจอคอมพิวเตอร์และสมาร์ตโฟน พร้อมใช้คำสั่ง CSS <code>@media print</code> จัดรูปแบบการพิมพ์รายงาน A4 และ PDF อย่างเป็นทางการ</li>
+        <li><b>JavaScript (ES6+) และ Web Audio API:</b> ใช้จัดการตรรกะฝั่งไคลเอนต์ เชื่อมต่อไลบรารี <code>@supabase/supabase-js</code> เวอร์ชัน 2 และใช้ <code>AudioContext</code> สังเคราะห์คลื่นเสียงสัญญาณแจ้งเตือน (Sine, Triangle, Sawtooth) เพื่อยืนยันผลการสแกนได้ทันทีโดยไม่ต้องพึ่งไฟล์เสียงภายนอก</li>
+        <li><b>Lucide Icons และ Google Fonts (Prompt):</b> ใช้สำหรับแสดงไอคอนแบบเวกเตอร์ที่คมชัดและอักษรภาษาไทยที่อ่านง่าย</li>
+      </ul>
+
+      <div class="section-title">2.5 ระบบฐานข้อมูลคลาวด์ Supabase</div>
+      <p class="indent">
+        Supabase เป็นแพลตฟอร์ม Backend-as-a-Service แบบ Open Source ที่ใช้ฐานข้อมูลเชิงสัมพันธ์ <b>PostgreSQL</b> เป็นแกนหลัก ในโครงงานนี้ใช้ความสามารถสำคัญ 4 ส่วน ได้แก่:
+      </p>
+      <ol>
+        <li><b>PostgreSQL Tables และ Stored Functions (PL/pgSQL RPC):</b> เก็บข้อมูลและประมวลผลตรรกะเช็คชื่อฝั่งเซิร์ฟเวอร์เพื่อให้ได้เวลาอ้างอิงที่แม่นยำและปลอดภัย</li>
+        <li><b>Supabase Realtime:</b> ใช้เทคโนโลยี WebSocket ส่งเหตุการณ์การเปลี่ยนแปลงข้อมูล (<code>INSERT</code>, <code>UPDATE</code>) บนตาราง <code>live_scans</code>, <code>unknown_scans</code>, <code>attendance</code> และ <code>students</code> มายังหน้าเว็บทันที</li>
+        <li><b>Supabase Authentication และ Row Level Security (RLS):</b> ตรวจสอบสิทธิ์การเข้าสู่ระบบของแอดมินและควบคุมสิทธิ์การเข้าถึงตารางข้อมูล</li>
+        <li><b>Supabase Storage:</b> จัดเก็บไฟล์รูปภาพนักเรียนใน Bucket ชื่อ <code>photos</code></li>
+      </ol>
+
+      <div class="section-title">2.6 โครงงานและงานวิจัยที่เกี่ยวข้อง</div>
+      <p class="indent">
+        จากการศึกษาระบบเช็คชื่อด้วยบัตร RFID/NFC ในสถานศึกษาที่ผ่านมา พบว่าระบบส่วนใหญ่ยังเก็บข้อมูลไว้ใน SD Card หรือฐานข้อมูลภายในเครื่องคอมพิวเตอร์เครื่องเดียว ทำให้ครูและนักเรียนไม่สามารถตรวจสอบผลแบบออนไลน์หรือเรียลไทม์ได้ อีกทั้งยังขาดเครื่องมือคัดกรองเกณฑ์วันมาเรียนสำหรับฝ่ายวิชาการ โครงงานนี้จึงนำแนวคิด Cloud-Native ร่วมกับ Realtime WebSocket มาพัฒนาเพื่อลดข้อจำกัดดังกล่าวให้ใช้งานได้สะดวกและสมบูรณ์ยิ่งขึ้น
+      </p>
+    </section>
+
+    <!-- ==================== บทที่ 3 ==================== -->
+    <section class="page" id="chap3">
+      <div class="chapter-title">บทที่ 3<br>วิธีการดำเนินงาน</div>
+
+      <div class="section-title">3.1 อุปกรณ์และเครื่องมือที่ใช้ในการพัฒนา</div>
+      <div class="table-caption">ตารางที่ 3.1 รายการอุปกรณ์ฮาร์ดแวร์และซอฟต์แวร์ที่ใช้ในโครงงาน</div>
+      <table>
+        <thead>
+          <tr>
+            <th style="width: 8%;">ลำดับ</th>
+            <th style="width: 34%;">รายการอุปกรณ์ / ซอฟต์แวร์</th>
+            <th style="width: 58%;">รายละเอียดและหน้าที่การทำงาน</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td class="text-center">1</td>
+            <td>บอร์ด ESP32 DevKit</td>
+            <td>ไมโครคอนโทรลเลอร์หลัก Dual-Core Wi-Fi 2.4 GHz สำหรับอ่านและส่งข้อมูล</td>
+          </tr>
+          <tr>
+            <td class="text-center">2</td>
+            <td>โมดูล Grove NFC (PN532)</td>
+            <td>โมดูลอ่านบัตรสมาร์ตการ์ดความถี่ 13.56 MHz เชื่อมต่อแบบ I2C</td>
+          </tr>
+          <tr>
+            <td class="text-center">3</td>
+            <td>บัตร / แท็ก NFC (ISO 14443A)</td>
+            <td>บัตรประจำตัวสำหรับให้นักเรียนใช้แตะเช็คชื่อเข้า-ออก</td>
+          </tr>
+          <tr>
+            <td class="text-center">4</td>
+            <td>Arduino IDE / Velxio / Wokwi</td>
+            <td>เครื่องมือพัฒนาและจำลองการทำงานเฟิร์มแวร์ภาษา C++ (<code>sketch.ino</code>)</td>
+          </tr>
+          <tr>
+            <td class="text-center">5</td>
+            <td>Supabase Cloud Platform</td>
+            <td>ฐานข้อมูล PostgreSQL, Realtime, Storage และฟังก์ชัน PL/pgSQL (<code>schema.sql</code>)</td>
+          </tr>
+          <tr>
+            <td class="text-center">6</td>
+            <td>HTML5, Tailwind CSS, JavaScript</td>
+            <td>พัฒนาเว็บแอปพลิเคชันครบทั้ง 3 มุมมอง (<code>index.html</code>)</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <div class="section-title">3.2 สถาปัตยกรรมระบบและการต่อวงจร</div>
+      <div class="diagram-box">
+        <svg viewBox="0 0 740 205" style="width:100%; max-width:680px; height:auto; font-family:Sarabun, sans-serif;">
+          <!-- Hardware Box -->
+          <rect x="10" y="35" width="165" height="125" rx="12" fill="#ffffff" stroke="#0f766e" stroke-width="2"/>
+          <text x="92" y="60" text-anchor="middle" font-size="13" font-weight="bold" fill="#0f766e">1. ส่วนฮาร์ดแวร์</text>
+          <text x="92" y="82" text-anchor="middle" font-size="12" fill="#1e293b">บัตร NFC (13.56 MHz)</text>
+          <text x="92" y="102" text-anchor="middle" font-size="12" fill="#475569">▼ อ่าน UID ผ่าน I2C</text>
+          <text x="92" y="122" text-anchor="middle" font-size="12" font-weight="bold" fill="#0f172a">โมดูล PN532 + ESP32</text>
+          <text x="92" y="142" text-anchor="middle" font-size="11" fill="#64748b">(GPIO 21 SDA / 22 SCL)</text>
+
+          <!-- Arrow 1 -->
+          <line x1="175" y1="97" x2="245" y2="97" stroke="#0284c7" stroke-width="2.5"/>
+          <polygon points="245,91 257,97 245,103" fill="#0284c7"/>
+          <text x="215" y="85" text-anchor="middle" font-size="10.5" font-weight="bold" fill="#0369a1">Wi-Fi HTTPS</text>
+          <text x="215" y="114" text-anchor="middle" font-size="10" fill="#475569">RPC POST</text>
+
+          <!-- Cloud Box -->
+          <rect x="257" y="20" width="225" height="155" rx="12" fill="#f0fdfa" stroke="#0d9488" stroke-width="2"/>
+          <text x="369" y="45" text-anchor="middle" font-size="13" font-weight="bold" fill="#0f766e">2. Supabase Cloud (PostgreSQL)</text>
+          <rect x="273" y="57" width="193" height="32" rx="6" fill="#ffffff" stroke="#99f6e4"/>
+          <text x="369" y="77" text-anchor="middle" font-size="11.5" font-weight="bold" fill="#0f172a">ฟังก์ชัน record_scan(p_uid)</text>
+          <text x="369" y="106" text-anchor="middle" font-size="11" fill="#334155">ตรวจเวลา 05:00-07:50 / 12:00-19:00</text>
+          <text x="369" y="123" text-anchor="middle" font-size="11" fill="#334155">ตรวจวันหยุด ส.-อา. &amp; Time Simulator</text>
+          <rect x="273" y="133" width="193" height="28" rx="6" fill="#ccfbf1" stroke="#5eead4"/>
+          <text x="369" y="151" text-anchor="middle" font-size="11" font-weight="bold" fill="#115e59">attendance | live_scans | unknown_scans</text>
+
+          <!-- Arrow 2 -->
+          <line x1="482" y1="97" x2="552" y2="97" stroke="#059669" stroke-width="2.5"/>
+          <polygon points="552,91 564,97 552,103" fill="#059669"/>
+          <text x="522" y="85" text-anchor="middle" font-size="10.5" font-weight="bold" fill="#047857">Realtime</text>
+          <text x="522" y="114" text-anchor="middle" font-size="10" fill="#475569">WebSocket</text>
+
+          <!-- Web App Box -->
+          <rect x="564" y="25" width="166" height="145" rx="12" fill="#ffffff" stroke="#4f46e5" stroke-width="2"/>
+          <text x="647" y="49" text-anchor="middle" font-size="13" font-weight="bold" fill="#4338ca">3. เว็บแอปพลิเคชัน</text>
+          <rect x="577" y="61" width="140" height="28" rx="6" fill="#eef2ff" stroke="#c7d2fe"/>
+          <text x="647" y="79" text-anchor="middle" font-size="11" font-weight="bold" fill="#312e81">1. หน้าจอสแกนสด Kiosk</text>
+          <rect x="577" y="96" width="140" height="28" rx="6" fill="#eef2ff" stroke="#c7d2fe"/>
+          <text x="647" y="114" text-anchor="middle" font-size="11" font-weight="bold" fill="#312e81">2. พอร์ทัลนักเรียน</text>
+          <rect x="577" y="131" width="140" height="28" rx="6" fill="#eef2ff" stroke="#c7d2fe"/>
+          <text x="647" y="149" text-anchor="middle" font-size="11" font-weight="bold" fill="#312e81">3. แผงควบคุมแอดมิน</text>
+        </svg>
+      </div>
+      <div class="figure-caption">ภาพที่ 3.1 สถาปัตยกรรมและการไหลของข้อมูลในระบบเช็คชื่อ NFC</div>
+
+      <div class="table-caption">ตารางที่ 3.2 การเชื่อมต่อสายสัญญาณ I2C ระหว่างบอร์ด ESP32 และโมดูล PN532</div>
+      <table>
+        <thead>
+          <tr>
+            <th>ขาโมดูล PN532 (Grove NFC)</th>
+            <th>ขาบอร์ด ESP32</th>
+            <th>หน้าที่การทำงาน</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><td class="text-center"><b>VCC</b></td><td class="text-center">3.3V / 5V</td><td>จ่ายไฟเลี้ยงให้โมดูล PN532</td></tr>
+          <tr><td class="text-center"><b>GND</b></td><td class="text-center">GND</td><td>สายกราวด์ร่วมของวงจร</td></tr>
+          <tr><td class="text-center"><b>SDA</b></td><td class="text-center">GPIO 21</td><td>สายรับ-ส่งข้อมูลอนุกรมแบบ I2C</td></tr>
+          <tr><td class="text-center"><b>SCL</b></td><td class="text-center">GPIO 22</td><td>สายสัญญาณนาฬิกาควบคุมจังหวะ I2C</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <!-- ==================== บทที่ 3 (ต่อ: Data Dictionary) ==================== -->
+    <section class="page">
+      <div class="section-title">3.3 การออกแบบฐานข้อมูล (Database Design &amp; Data Dictionary)</div>
+      <p class="indent">
+        ฐานข้อมูลของระบบพัฒนาบน PostgreSQL (Supabase) ประกอบด้วย 6 ตารางหลัก โดยมีรายละเอียดพจนานุกรมข้อมูล (Data Dictionary) ดังนี้
+      </p>
+
+      <div class="table-caption">ตารางที่ 3.3 พจนานุกรมข้อมูลตาราง <code>students</code> (ทะเบียนข้อมูลนักเรียนและรหัสบัตร)</div>
+      <table>
+        <thead>
+          <tr>
+            <th style="width: 22%;">ชื่อฟิลด์</th>
+            <th style="width: 18%;">ชนิดข้อมูล</th>
+            <th style="width: 24%;">ข้อกำหนด</th>
+            <th style="width: 36%;">คำอธิบาย</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><td><code>id</code></td><td>uuid</td><td>PRIMARY KEY</td><td>รหัสอ้างอิงเฉพาะของนักเรียน</td></tr>
+          <tr><td><code>student_code</code></td><td>text</td><td>UNIQUE, NOT NULL</td><td>รหัสประจำตัวนักเรียน</td></tr>
+          <tr><td><code>full_name</code></td><td>text</td><td>NOT NULL</td><td>ชื่อ-นามสกุลนักเรียน</td></tr>
+          <tr><td><code>class_level</code></td><td>text</td><td>-</td><td>ระดับชั้น (เช่น ปวช.3)</td></tr>
+          <tr><td><code>department</code></td><td>text</td><td>-</td><td>แผนกวิชา (เช่น คอมพิวเตอร์ธุรกิจ)</td></tr>
+          <tr><td><code>academic_year</code></td><td>text</td><td>DEFAULT '2569'</td><td>ปีการศึกษา</td></tr>
+          <tr><td><code>card_uid</code></td><td>text</td><td>UNIQUE</td><td>รหัส UID ของบัตร NFC</td></tr>
+          <tr><td><code>photo_url</code></td><td>text</td><td>-</td><td>ลิงก์รูปภาพโปรไฟล์จาก Storage</td></tr>
+          <tr><td><code>username</code></td><td>text</td><td>UNIQUE</td><td>ชื่อผู้ใช้เข้าสู่ระบบพอร์ทัล</td></tr>
+          <tr><td><code>password_plain</code></td><td>text</td><td>DEFAULT '123456'</td><td>รหัสผ่านเข้าพอร์ทัลนักเรียน</td></tr>
+        </tbody>
+      </table>
+
+      <div class="table-caption">ตารางที่ 3.4 พจนานุกรมข้อมูลตาราง <code>attendance</code> (บันทึกการมาเรียนรายวัน)</div>
+      <table>
+        <thead>
+          <tr>
+            <th style="width: 22%;">ชื่อฟิลด์</th>
+            <th style="width: 18%;">ชนิดข้อมูล</th>
+            <th style="width: 24%;">ข้อกำหนด</th>
+            <th style="width: 36%;">คำอธิบาย</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><td><code>id</code></td><td>uuid</td><td>PRIMARY KEY</td><td>รหัสอ้างอิงรายการเช็คชื่อ</td></tr>
+          <tr><td><code>student_id</code></td><td>uuid</td><td>FK (students.id)</td><td>รหัสอ้างอิงนักเรียน (Cascade Delete)</td></tr>
+          <tr><td><code>work_date</code></td><td>date</td><td>UNIQUE(student_id, work_date)</td><td>วันที่สแกนเช็คชื่อ (1 คนต่อ 1 แถวต่อวัน)</td></tr>
+          <tr><td><code>time_in</code></td><td>timestamptz</td><td>NOT NULL</td><td>เวลาสแกนเข้าเรียนรอบเช้า</td></tr>
+          <tr><td><code>time_out</code></td><td>timestamptz</td><td>-</td><td>เวลาสแกนออกรอบบ่าย/เย็น</td></tr>
+        </tbody>
+      </table>
+
+      <div class="table-caption">ตารางที่ 3.5 สรุปตารางสนับสนุนการทำงานแบบเรียลไทม์และการสำรองข้อมูล</div>
+      <table>
+        <thead>
+          <tr>
+            <th style="width: 24%;">ชื่อตาราง</th>
+            <th style="width: 76%;">หน้าที่การทำงานในระบบ</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><td><code>live_scans</code></td><td>บันทึกเหตุการณ์การสแกนล่าสุดทุกสถานะ เพื่อส่งต่อแบบ Realtime ไปยังหน้าจอ Kiosk</td></tr>
+          <tr><td><code>unknown_scans</code></td><td>เก็บรหัสบัตรที่ยังไม่ลงทะเบียน เพื่อให้แอดมินคลิกผูกกับนักเรียนในโหมดผูกบัตรด่วน</td></tr>
+          <tr><td><code>system_settings</code></td><td>เก็บค่าตั้งค่าระบบในรูป JSONB โดยเฉพาะสถานะและวัน-เวลาของโหมดจำลองเวลา</td></tr>
+          <tr><td><code>system_backups</code></td><td>เก็บสแนปช็อตสำรองข้อมูลรายวัน (<code>auto</code> / <code>manual</code>) ในรูปแบบ JSONB</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <!-- ==================== บทที่ 3 (ต่อ: RPC + UI + Gantt) ==================== -->
+    <section class="page">
+      <div class="section-title">3.4 การออกแบบตรรกะและฟังก์ชันฝั่งเซิร์ฟเวอร์ (PL/pgSQL RPC)</div>
+      <p class="indent">
+        เพื่อให้การตรวจสอบเงื่อนไขเวลาเป็นมาตรฐานเดียวกันและป้องกันการปลอมแปลงเวลาฝั่งเครื่องผู้ใช้ ตรรกะหลักจึงถูกเขียนไว้ในฐานข้อมูล PostgreSQL ดังนี้
+      </p>
+      <ol>
+        <li><b><code>record_scan(p_uid)</code>:</b> ตรวจสอบโหมดจำลองเวลา (หรือเวลาปัจจุบันเขตเวลา <code>Asia/Bangkok</code>) ค้นหาข้อมูลนักเรียนจาก <code>card_uid</code> ตรวจสอบวันเสาร์-อาทิตย์ จากนั้นแยกช่วงเวลา 05:00–07:50 น. เพื่อเช็คเข้า และ 12:00–19:00 น. เพื่อเช็คออก (ต้องมีประวัติเข้าตอนเช้ามาก่อน) แล้วบันทึกผลลงตาราง <code>attendance</code> และ <code>live_scans</code></li>
+        <li><b><code>student_login(p_username, p_password)</code> และ <code>student_change_password(...)</code>:</b> จัดการการเข้าสู่ระบบและเปลี่ยนรหัสผ่านของนักเรียน</li>
+        <li><b><code>quick_pair_nfc(p_student_id, p_card_uid)</code>:</b> ผูกบัตรให้นักเรียนพร้อมตรวจกันบัตรซ้ำ และลบรหัสออกจาก <code>unknown_scans</code> ทันที</li>
+        <li><b><code>set_time_simulation(...)</code>:</b> กำหนดเปิด-ปิดโหมดจำลองวันและเวลาสำหรับใช้ทดสอบระบบ</li>
+        <li><b><code>bulk_delete_cohort(...)</code> และ <code>purge_old_attendance(...)</code>:</b> ลบข้อมูลนักเรียนรุ่นที่จบการศึกษาและล้างประวัติเก่าเพื่อบริหารพื้นที่ฐานข้อมูล</li>
+      </ol>
+
+      <div class="section-title">3.5 การออกแบบส่วนติดต่อผู้ใช้งาน (UI/UX Design)</div>
+      <p class="indent">
+        เว็บแอปพลิเคชันออกแบบให้สลับใช้งานได้สะดวกจากแถบนำทางด้านบน แบ่งเป็น 3 หน้าจอหลัก ดังนี้
+      </p>
+      <ul>
+        <li><b>หน้าที่ 1: หน้าแสดงผลสแกนสด (Live Scan Display Kiosk)</b> รองรับการเปิดโหมดเต็มหน้าจอ (Fullscreen) มีตัวบอกสถานะ Realtime เสียงแจ้งเตือน แสดงรูปถ่ายและรายละเอียดนักเรียนที่สแกนล่าสุด และแถบรายการประวัติการสแกนวันนี้</li>
+        <li><b>หน้าที่ 2: หน้านักเรียน (Student Portal)</b> แสดงการ์ดข้อมูลส่วนตัว ปฏิทินสรุปการมาเรียนรายเดือน เครื่องมือคำนวณสถิติตามช่วงวันที่ และปุ่มพิมพ์ใบสรุปสถิติส่วนตัวเป็น PDF</li>
+        <li><b>หน้าที่ 3: หน้าจัดการระบบ (Admin Console)</b> แบ่งออกเป็น 7 เมนูย่อย ได้แก่ 1) ปฏิทินสถิติภาพรวม 2) รายชื่อนักเรียน 3) ผูกบัตรด่วน 4) นำเข้าชุดใหญ่ 5) รายงาน &amp; ส่งออก (กำหนดเกณฑ์วันผ่านและพิมพ์แยกกลุ่มได้) 6) สำรองข้อมูล (Backup &amp; Restore) และ 7) จำลองเวลา &amp; วัน (Dev Tools)</li>
+      </ul>
+
+      <div class="section-title">3.6 แผนการดำเนินงานโครงงาน</div>
+      <div class="table-caption">ตารางที่ 3.6 แผนการดำเนินงานตลอดระยะเวลา 4 เดือน</div>
+      <table>
+        <thead>
+          <tr>
+            <th style="width: 8%;">ลำดับ</th>
+            <th style="width: 48%;">กิจกรรมดำเนินงาน</th>
+            <th style="width: 11%;">เดือน 1</th>
+            <th style="width: 11%;">เดือน 2</th>
+            <th style="width: 11%;">เดือน 3</th>
+            <th style="width: 11%;">เดือน 4</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td class="text-center">1</td>
+            <td>ศึกษาปัญหา รวบรวมข้อมูล และกำหนดหัวข้อโครงงาน</td>
+            <td class="text-center" style="background:#ccfbf1;">✔</td><td></td><td></td><td></td>
+          </tr>
+          <tr>
+            <td class="text-center">2</td>
+            <td>ออกแบบวงจรฮาร์ดแวร์และโครงสร้างฐานข้อมูล Supabase</td>
+            <td></td><td class="text-center" style="background:#ccfbf1;">✔</td><td></td><td></td>
+          </tr>
+          <tr>
+            <td class="text-center">3</td>
+            <td>พัฒนาเฟิร์มแวร์ ESP32 + PN532 และเว็บแอปพลิเคชัน</td>
+            <td></td><td class="text-center" style="background:#ccfbf1;">✔</td><td class="text-center" style="background:#ccfbf1;">✔</td><td></td>
+          </tr>
+          <tr>
+            <td class="text-center">4</td>
+            <td>ทดสอบระบบ แก้ไขข้อบกพร่อง และปรับปรุง UI/UX</td>
+            <td></td><td></td><td class="text-center" style="background:#ccfbf1;">✔</td><td class="text-center" style="background:#ccfbf1;">✔</td>
+          </tr>
+          <tr>
+            <td class="text-center">5</td>
+            <td>จัดทำรูปเล่มเอกสารและนำเสนอโครงงาน</td>
+            <td></td><td></td><td></td><td class="text-center" style="background:#ccfbf1;">✔</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <!-- ==================== บทที่ 4 ==================== -->
+    <section class="page" id="chap4">
+      <div class="chapter-title">บทที่ 4<br>ผลการดำเนินงานและการทดสอบระบบ</div>
+
+      <div class="section-title">4.1 ผลการพัฒนาส่วนฮาร์ดแวร์และเฟิร์มแวร์</div>
+      <p class="indent">
+        จากการเขียนเฟิร์มแวร์ <code>sketch.ino</code> บนบอร์ด ESP32 พบว่าบอร์ดสามารถเริ่มต้นเชื่อมต่อบัส I2C (GPIO 21 และ 22) กับโมดูล PN532 และเชื่อมต่อเครือข่าย Wi-Fi ได้อย่างเสถียร โดยมีการกำหนดค่า DNS สาธารณะ (<code>8.8.8.8</code> และ <code>1.1.1.1</code>) เพื่อแก้ปัญหาการค้นหาโดเมนผ่านเครือข่ายมือถือหรือตัวจำลอง เมื่อมีการแตะบัตร NFC ระบบจะอ่านรหัส UID แปลงเป็นอักษรพิมพ์ใหญ่ และส่งคำสั่ง HTTP POST ไปยัง Supabase REST API พร้อมระบบลองเชื่อมต่อซ้ำอัตโนมัติและหน่วงเวลา 2 วินาทีเพื่อป้องกันการสแกนซ้ำต่อเนื่อง
+      </p>
+
+      <div class="section-title">4.2 ผลการพัฒนาเว็บแอปพลิเคชัน</div>
+      <ol>
+        <li><b>หน้าจอ Kiosk แสดงผลสด:</b> แสดงข้อมูลนักเรียนทันทีที่ได้รับสัญญาณ Realtime จากตาราง <code>live_scans</code> พร้อมเสียงสังเคราะห์จาก Web Audio API แยกตามสถานะ (สำเร็จ, ผูกบัตร, แจ้งเตือนข้อผิดพลาด)</li>
+        <li><b>หน้าพอร์ทัลนักเรียน:</b> แสดงบัตรข้อมูลส่วนตัว ปฏิทินสีเขียว (มาครบเข้า-ออก) สีส้ม (เฉพาะเข้า) และเครื่องมือสรุปสถิติระหว่างช่วงวันที่พร้อมส่งออกใบรายงานส่วนตัว</li>
+        <li><b>แผงควบคุมผู้ดูแลระบบ:</b> ปฏิทินสถิติแสดงข้อมูล <i>ครบ / เข้า / ขาด</i> ในรูปแบบตารางย่อย 3 คอลัมน์เท่ากันทุกวัน คลิกดูรายชื่อประจำวันได้ ส่วนศูนย์รายงานและส่งออกข้อมูลสามารถเลือกเงื่อนไขการนับ (นับทุกการเข้า / ต้องมาครบ / เฉพาะเข้า) กำหนดจำนวนวันผ่านขั้นต่ำ และสั่งพิมพ์ PDF แยกเฉพาะผู้ที่ผ่านหรือไม่ผ่านเกณฑ์พร้อมลายเซ็นท้ายเอกสารได้ทันที</li>
+      </ol>
+
+      <div class="section-title">4.3 ผลการทดสอบการทำงานของระบบ (Black-box Testing)</div>
+      <div class="table-caption">ตารางที่ 4.1 ผลการทดสอบการทำงานตามกรณีทดสอบ (Test Cases)</div>
+      <table>
+        <thead>
+          <tr>
+            <th style="width: 24%;">กรณีทดสอบ</th>
+            <th style="width: 30%;">ข้อมูล / เงื่อนไขทดสอบ</th>
+            <th style="width: 34%;">ผลลัพธ์ที่ได้จริง</th>
+            <th style="width: 12%;">ผลทดสอบ</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>TC-01 เช็คเข้าช่วงเช้า</td>
+            <td>แตะบัตรมีในระบบ เวลา 06:30 น. (วันจันทร์)</td>
+            <td>บันทึก <code>time_in</code> สถานะ <code>in</code> แสดงบน Kiosk ทันที</td>
+            <td class="text-center"><b>ผ่าน</b></td>
+          </tr>
+          <tr>
+            <td>TC-02 สแกนซ้ำช่วงเช้า</td>
+            <td>แตะบัตรเดิมซ้ำ เวลา 07:00 น.</td>
+            <td>สถานะ <code>already_in</code> ไม่สร้างข้อมูลซ้ำ</td>
+            <td class="text-center"><b>ผ่าน</b></td>
+          </tr>
+          <tr>
+            <td>TC-03 เช็คออกช่วงบ่าย</td>
+            <td>แตะบัตรเดิม เวลา 16:30 น. (เช้ามาเรียน)</td>
+            <td>อัปเดต <code>time_out</code> สถานะ <code>out</code> ครบถ้วน</td>
+            <td class="text-center"><b>ผ่าน</b></td>
+          </tr>
+          <tr>
+            <td>TC-04 ออกบ่ายแต่เช้าไม่มา</td>
+            <td>แตะบัตรเวลา 16:30 น. (ไม่มี <code>time_in</code>)</td>
+            <td>สถานะ <code>no_morning_in</code> ปฏิเสธการเช็คออก</td>
+            <td class="text-center"><b>ผ่าน</b></td>
+          </tr>
+          <tr>
+            <td>TC-05 สแกนนอกเวลา</td>
+            <td>แตะบัตรเวลา 08:30 น. หรือ 20:00 น.</td>
+            <td>สถานะ <code>invalid_time</code> ไม่นับวันมาเรียน</td>
+            <td class="text-center"><b>ผ่าน</b></td>
+          </tr>
+          <tr>
+            <td>TC-06 สแกนวันหยุด ส.-อา.</td>
+            <td>จำลองวันเสาร์หรือวันอาทิตย์</td>
+            <td>สถานะ <code>saturday</code> / <code>sunday</code> ไม่อนุญาตเช็ค</td>
+            <td class="text-center"><b>ผ่าน</b></td>
+          </tr>
+          <tr>
+            <td>TC-07 บัตรแปลกปลอม</td>
+            <td>แตะบัตรที่ยังไม่มีใน <code>students</code></td>
+            <td>สถานะ <code>unknown</code> และเข้า Pool หน้าแอดมิน</td>
+            <td class="text-center"><b>ผ่าน</b></td>
+          </tr>
+          <tr>
+            <td>TC-08 ผูกบัตรความเร็วสูง</td>
+            <td>เลือกนักเรียนในคิวแล้วแตะบัตรใหม่</td>
+            <td>ผูก UID สำเร็จและเลื่อนไปยังคนถัดไปอัตโนมัติ</td>
+            <td class="text-center"><b>ผ่าน</b></td>
+          </tr>
+          <tr>
+            <td>TC-09 รายงานเกณฑ์วันผ่าน</td>
+            <td>กำหนดเกณฑ์ 15 วัน และพิมพ์แยก PDF</td>
+            <td>กรองแยกผู้ผ่าน/ไม่ผ่านและจัดหน้า A4 ได้ถูกต้อง</td>
+            <td class="text-center"><b>ผ่าน</b></td>
+          </tr>
+          <tr>
+            <td>TC-10 ล้างแคช &amp; สำรองข้อมูล</td>
+            <td>กดปุ่มล้างแคชระบบ / ดาวน์โหลด JSON</td>
+            <td>Modal ยืนยันทำงานปกติ ล้างแคชและรีโหลดสำเร็จ</td>
+            <td class="text-center"><b>ผ่าน</b></td>
+          </tr>
+        </tbody>
+      </table>
+
+      <div class="section-title">4.4 ผลการประเมินความพึงพอใจของผู้ใช้งาน <span style="font-size: 13pt; font-weight: 400;">(สำหรับกรอกผลกลุ่มตัวอย่างจริง)</span></div>
+      <div class="table-caption">ตารางที่ 4.2 ผลการประเมินความพึงพอใจจากผู้ทดลองใช้งานระบบ จำนวน <span class="placeholder">[30]</span> คน</div>
+      <table>
+        <thead>
+          <tr>
+            <th style="width: 8%;">ข้อ</th>
+            <th style="width: 48%;">รายการประเมิน</th>
+            <th style="width: 14%;">ค่าเฉลี่ย ($\bar{X}$)</th>
+            <th style="width: 14%;">S.D.</th>
+            <th style="width: 16%;">ระดับความพึงพอใจ</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td class="text-center">1</td>
+            <td>ความรวดเร็วในการสแกนบัตรและแสดงผลแบบเรียลไทม์</td>
+            <td class="text-center"><span class="placeholder">[4.XX]</span></td>
+            <td class="text-center"><span class="placeholder">[0.XX]</span></td>
+            <td class="text-center">มากที่สุด</td>
+          </tr>
+          <tr>
+            <td class="text-center">2</td>
+            <td>ความสวยงามและความสะดวกในการใช้งานของหน้าจอเว็บ</td>
+            <td class="text-center"><span class="placeholder">[4.XX]</span></td>
+            <td class="text-center"><span class="placeholder">[0.XX]</span></td>
+            <td class="text-center">มากที่สุด</td>
+          </tr>
+          <tr>
+            <td class="text-center">3</td>
+            <td>ความถูกต้องแม่นยำในการบันทึกเวลาเข้า-ออกและเกณฑ์เวลา</td>
+            <td class="text-center"><span class="placeholder">[4.XX]</span></td>
+            <td class="text-center"><span class="placeholder">[0.XX]</span></td>
+            <td class="text-center">มากที่สุด</td>
+          </tr>
+          <tr>
+            <td class="text-center">4</td>
+            <td>ความสะดวกในการตรวจสอบสถิติและออกรายงาน PDF / Excel</td>
+            <td class="text-center"><span class="placeholder">[4.XX]</span></td>
+            <td class="text-center"><span class="placeholder">[0.XX]</span></td>
+            <td class="text-center">มากที่สุด</td>
+          </tr>
+          <tr>
+            <td colspan="2" class="text-center"><b>รวมเฉลี่ยความพึงพอใจโดยรวม</b></td>
+            <td class="text-center"><b><span class="placeholder">[4.XX]</span></b></td>
+            <td class="text-center"><b><span class="placeholder">[0.XX]</span></b></td>
+            <td class="text-center"><b>มากที่สุด</b></td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <!-- ==================== บทที่ 5 ==================== -->
+    <section class="page" id="chap5">
+      <div class="chapter-title">บทที่ 5<br>สรุปผลการดำเนินงาน อภิปรายผล และข้อเสนอแนะ</div>
+
+      <div class="section-title">5.1 สรุปผลการดำเนินงาน</div>
+      <p class="indent">
+        โครงงานเรื่อง “ระบบเช็คชื่อนักเรียนด้วยบัตร NFC แบบเรียลไทม์ผ่านคลาวด์ร่วมกับ ESP32 และเว็บแอปพลิเคชัน” สามารถพัฒนาและทดสอบใช้งานได้สำเร็จตามวัตถุประสงค์ที่ตั้งไว้ทุกประการ โดยชุดเครื่องอ่านบัตร ESP32 ร่วมกับโมดูล PN532 สามารถอ่านค่า UID และส่งขึ้นฐานข้อมูลคลาวด์ Supabase ผ่านเครือข่าย Wi-Fi ได้อย่างรวดเร็ว หน้าจอ Kiosk สามารถแสดงผลข้อมูลนักเรียนพร้อมเสียงแจ้งเตือนได้แบบเรียลไทม์ ตรรกะการเช็คชื่อฝั่งเซิร์ฟเวอร์สามารถคัดกรองเวลาเข้า-ออก (05:00–07:50 น. และ 12:00–19:00 น.) และวันหยุดสุดสัปดาห์ได้ถูกต้องแม่นยำ นอกจากนี้พอร์ทัลนักเรียนและแผงควบคุมแอดมินยังช่วยให้การจัดการข้อมูล การผูกบัตร การสำรองข้อมูล และการออกรายงานประเมินเกณฑ์วันผ่านเป็น PDF และ Excel เป็นไปอย่างสะดวกและมีประสิทธิภาพ
+      </p>
+
+      <div class="section-title">5.2 อภิปรายผลและปัญหาอุปสรรคที่พบ</div>
+      <ol>
+        <li><b>ปัญหาการแปลงชื่อโดเมน (DNS) เมื่อใช้เครือข่าย Hotspot มือถือหรือตัวจำลอง Open IoT Gateway:</b> ในช่วงแรกของการทดสอบบอร์ด ESP32 ไม่สามารถเชื่อมต่อ Supabase ได้เนื่องจาก DNS ของเกตเวย์ไม่ตอบสนอง แก้ไขโดยกำหนดค่า DNS สาธารณะ (<code>8.8.8.8</code> และ <code>1.1.1.1</code>) ในฟังก์ชัน <code>connectWiFi()</code> และเพิ่มระบบลองเชื่อมต่อใหม่ 2 รอบ</li>
+        <li><b>ปัญหาการแตะบัตรซ้ำติดต่อกันภายในเสี้ยววินาที:</b> หากผู้ใช้งานถือบัตรค้างไว้หน้าโมดูล PN532 อาจทำให้ระบบส่งข้อมูลเข้าและออกทับซ้อนกัน แก้ไขโดยตั้งค่าหน่วงเวลา 2 วินาทีฝั่งเฟิร์มแวร์ และตรวจสอบระยะเวลาห่างขั้นต่ำ 5 วินาทีภายในฟังก์ชัน <code>record_scan</code></li>
+        <li><b>ข้อจำกัดหน่วยความจำของ ESP32:</b> เนื่องจาก ESP32 มีพื้นที่ Flash เพียง 4 MB จึงออกแบบให้เก็บข้อมูลนักเรียนและประวัติทั้งหมดบน Supabase (พื้นที่ฟรี 500 MB เพียงพอสำหรับนักเรียน 2,000 คนนาน 8–10 ปี) พร้อมระบบสำรองข้อมูลรายวัน</li>
+      </ol>
+
+      <div class="section-title">5.3 ข้อเสนอแนะเพื่อการพัฒนาต่อยอด</div>
+      <ol>
+        <li>พัฒนาต่อยอดให้ระบบแจ้งเตือนเวลาเข้า-ออกของนักเรียนไปยังผู้ปกครองอัตโนมัติผ่าน LINE Messaging API</li>
+        <li>ติดตั้งจอแสดงผล OLED ขนาดเล็กและหลอดไฟ LED หรือ Buzzer บนกล่องเครื่องอ่าน ESP32 เพื่อให้ทราบผลได้แม้ไม่ได้เปิดหน้าจอมอนิเตอร์หลัก</li>
+        <li>เพิ่มโมดูล MicroSD Card ในตัวเครื่องอ่านเพื่อบันทึกข้อมูลสำรองแบบออฟไลน์ชั่วคราวเมื่อสัญญาณอินเทอร์เน็ตขัดข้อง แล้วซิงค์ขึ้นคลาวด์เมื่อเครือข่ายกลับมาใช้งานได้</li>
+      </ol>
+    </section>
+
+    <!-- ==================== บรรณานุกรม ==================== -->
+    <section class="page">
+      <div class="chapter-title">บรรณานุกรม</div>
+
+      <p style="padding-left: 28pt; text-indent: -28pt; margin-bottom: 10pt;">
+        Espressif Systems. (2024). <i>ESP32 Series Technical Reference Manual &amp; Datasheet</i>. สืบค้นจาก https://www.espressif.com
+      </p>
+      <p style="padding-left: 28pt; text-indent: -28pt; margin-bottom: 10pt;">
+        NXP Semiconductors. (2023). <i>PN532/C1 Near Field Communication (NFC) Controller Datasheet</i>. สืบค้นจาก https://www.nxp.com
+      </p>
+      <p style="padding-left: 28pt; text-indent: -28pt; margin-bottom: 10pt;">
+        Supabase Inc. (2025). <i>Supabase Documentation: PostgreSQL, Realtime, Auth, and Storage</i>. สืบค้นจาก https://supabase.com/docs
+      </p>
+      <p style="padding-left: 28pt; text-indent: -28pt; margin-bottom: 10pt;">
+        Tailwind Labs. (2025). <i>Tailwind CSS Framework Documentation</i>. สืบค้นจาก https://tailwindcss.com/docs
+      </p>
+      <p style="padding-left: 28pt; text-indent: -28pt; margin-bottom: 10pt;">
+        Wokwi Simulator. (2025). <i>ESP32 Wi-Fi &amp; Hardware Simulation Documentation</i>. สืบค้นจาก https://docs.wokwi.com
+      </p>
+    </section>
+
+    <!-- ==================== ภาคผนวก ==================== -->
+    <section class="page">
+      <div class="chapter-title">ภาคผนวก</div>
+
+      <div class="section-title">ภาคผนวก ก: คู่มือการใช้งานระบบโดยย่อ</div>
+      <ul>
+        <li><b>การใช้งานจุดสแกนสด (Kiosk):</b> เปิดเว็บแอปพลิเคชัน <code>index.html</code> ที่แท็บ <b>1. หน้าจอสแกนสด</b> กดปุ่มเต็มหน้าจอและเปิดเสียง เมื่อนักเรียนแตะบัตรที่เครื่องอ่าน ESP32 ข้อมูลจะปรากฏทันที</li>
+        <li><b>การใช้งานสำหรับนักเรียน:</b> เปิดแท็บ <b>2. หน้านักเรียน</b> เข้าสู่ระบบด้วยรหัสนักเรียนและรหัสผ่าน (ค่าเริ่มต้น <code>123456</code>) เพื่อตรวจสอบปฏิทินรายเดือน คำนวณจำนวนวันมาเรียน และพิมพ์ใบสรุปสถิติ PDF</li>
+        <li><b>การใช้งานสำหรับผู้ดูแลระบบ:</b> เปิดแท็บ <b>3. จัดการระบบ</b> เข้าสู่ระบบด้วยบัญชีแอดมิน เพื่อใช้งานปฏิทินสถิติ รายชื่อนักเรียน โหมดผูกบัตรด่วน นำเข้าข้อมูลชุดใหญ่ ศูนย์รายงานและส่งออกข้อมูล (กำหนดเกณฑ์วันผ่าน/พิมพ์แยก PDF) สำรองข้อมูล และจำลองเวลา</li>
+      </ul>
+
+      <div class="section-title">ภาคผนวก ข: ตัวอย่างซอร์สโค้ดหลักของเฟิร์มแวร์ ESP32 (<code>sketch.ino</code>)</div>
+      <pre class="code-block">void setup() {
+  Serial.begin(115200);
+  Wire.begin(21, 22); // เชื่อมต่อ PN532 ผ่าน I2C (SDA=21, SCL=22)
+  nfc.begin();
+  if (connectWiFi()) {
+    testSupabase();
+  }
+  Serial.println("พร้อมสแกนบัตร NFC (ข้อมูลจะเด้งบนหน้าเว็บทันที)");
+}
+
+void loop() {
+  if (!nfc.tagPresent()) {
+    delay(300);
+    return;
+  }
+  NfcTag tag = nfc.read();
+  String uid = tag.getUidString();
+  uid.toUpperCase();
+  sendScan(uid); // ส่ง HTTP POST ไปยัง /rest/v1/rpc/record_scan
+  delay(2000);   // หน่วงเวลาป้องกันการแตะซ้ำ
+}</pre>
+
+      <div class="section-title">รายการไฟล์ซอร์สโค้ดทั้งหมดในโครงงาน</div>
+      <ul>
+        <li><code>sketch.ino</code> — โปรแกรมควบคุมบอร์ด ESP32 และโมดูล PN532</li>
+        <li><code>schema.sql</code> — สคริปต์สร้างฐานข้อมูล PostgreSQL, RLS, Realtime และฟังก์ชัน PL/pgSQL RPC</li>
+        <li><code>index.html</code> / <code>attendance.html</code> — เว็บแอปพลิเคชันระบบเช็คชื่อและการจัดการข้อมูลทั้งหมด</li>
+      </ul>
+    </section>
+
+  </div>
+
+  <script>
+    let isEditing = false;
+
+    function toggleEditMode() {
+      isEditing = !isEditing;
+      const content = document.getElementById('book-content');
+      const statusEl = document.getElementById('edit-status');
+      content.contentEditable = isEditing ? 'true' : 'false';
+      if (isEditing) {
+        statusEl.textContent = 'กำลังแก้ไขข้อความ (คลิกพิมพ์ตรงไหนก็ได้)';
+        statusEl.style.background = '#f59e0b';
+        statusEl.style.color = '#111827';
+      } else {
+        statusEl.textContent = 'โหมดอ่าน';
+        statusEl.style.background = '#1e293b';
+        statusEl.style.color = '#94a3b8';
+      }
+    }
+
+    function scrollToChapter(id) {
+      const el = document.getElementById(id);
+      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  </script>
+</body>
+</html>
