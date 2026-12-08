@@ -1,0 +1,11 @@
+node_modules/
+dist/
+.env
+.env.*
+.agents/
+graphify-out/
+legacy/
+*.zip
+attendance.html
+.DS_Store
+Thumbs.db
