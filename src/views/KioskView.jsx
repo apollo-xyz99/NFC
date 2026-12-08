@@ -13,6 +13,7 @@ export default function KioskView({
   latestScan,
   todayFeed = [],
   timeSim,
+  scanSchedule = { in_start: '05:00', in_end: '07:50', out_start: '12:00', out_end: '19:00' },
   realtimeStatus,
   isAdmin,
   qrCamRunning,
@@ -56,16 +57,39 @@ export default function KioskView({
   };
 
   const meta = getScanMeta(latestScan);
+  const nfcReady = !String(realtimeStatus || '').includes('กำลังเชื่อมต่อ');
 
   return (
     <div className="space-y-5">
       {/* Status & Live Clock Bar */}
       <div className="bg-white dark:bg-slate-900 rounded-3xl p-4 sm:p-5 border border-slate-200 dark:border-slate-800 shadow-xs flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
+          {/* Live Readiness Indicators (Visible to everyone) */}
+          <span
+            title={realtimeStatus || 'Realtime พร้อมทำงาน'}
+            className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold border ${
+              nfcReady
+                ? 'bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
+                : 'bg-amber-50 dark:bg-amber-950 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-800'
+            }`}
+          >
+            <span className={`w-2 h-2 rounded-full ${nfcReady ? 'bg-emerald-500 animate-pulse' : 'bg-amber-500'}`} />
             <Wifi className="w-3.5 h-3.5" />
-            {realtimeStatus || 'Realtime พร้อมทำงาน'}
+            {nfcReady ? 'NFC พร้อมใช้งาน' : 'กำลังเชื่อมต่อ NFC...'}
           </span>
+
+          <span
+            className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold border ${
+              qrCamRunning
+                ? 'bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
+                : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700'
+            }`}
+          >
+            <span className={`w-2 h-2 rounded-full ${qrCamRunning ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'}`} />
+            <QrCode className="w-3.5 h-3.5" />
+            {qrCamRunning ? 'QR Code พร้อมใช้งาน' : 'QR Code ปิดอยู่'}
+          </span>
+
           {timeSim?.enabled && (
             <button
               type="button"
@@ -76,19 +100,23 @@ export default function KioskView({
               จำลอง: {timeSim.simulated_date || 'วันนี้'} {String(timeSim.simulated_time || '').slice(0, 5)} น.
             </button>
           )}
-          <button
-            type="button"
-            onClick={onOpenQrScanner}
-            className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold shadow-xs transition cursor-pointer ${
-              qrCamRunning
-                ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
-                : 'bg-indigo-600 hover:bg-indigo-700 text-white'
-            }`}
-          >
-            {qrCamRunning && <span className="w-2 h-2 rounded-full bg-white animate-pulse" />}
-            <QrCode className="w-3.5 h-3.5" />
-            {qrCamRunning ? 'กล้อง QR พร้อมสแกนอยู่ (คลิกดูภาพ)' : 'สแกน QR Code'}
-          </button>
+
+          {/* QR Scanner Control — Admin ONLY */}
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={onOpenQrScanner}
+              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold shadow-xs transition cursor-pointer ${
+                qrCamRunning
+                  ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                  : 'bg-indigo-600 hover:bg-indigo-700 text-white'
+              }`}
+            >
+              {qrCamRunning && <span className="w-2 h-2 rounded-full bg-white animate-pulse" />}
+              <QrCode className="w-3.5 h-3.5" />
+              {qrCamRunning ? 'ดูกล้อง QR (Admin)' : 'เปิดสแกน QR (Admin)'}
+            </button>
+          )}
           {kioskOptions?.fullscreenBtn && (
             <button
               type="button"
@@ -164,18 +192,47 @@ export default function KioskView({
               </div>
               <div>
                 <h2 className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white">
-                  พร้อมเช็คชื่อ (รองรับทั้งบัตร NFC และ QR Code)
+                  {qrCamRunning
+                    ? 'พร้อมเช็คชื่อ (บัตร NFC และ QR Code พร้อมใช้งาน)'
+                    : 'พร้อมเช็คชื่อด้วยบัตร NFC'}
                 </h2>
                 <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
-                  แตะบัตรนักเรียนที่เครื่องอ่าน NFC หรือกดปุ่ม <b>สแกน QR Code</b> ด้านบนเพื่อสแกนผ่านกล้อง
+                  {qrCamRunning
+                    ? 'แตะบัตรนักเรียนที่เครื่องอ่าน NFC หรือแสดง QR Code หน้ากล้องเพื่อเช็คชื่อ'
+                    : 'แตะบัตรนักเรียนที่เครื่องอ่าน NFC เพื่อเช็คชื่อ'}
                 </p>
               </div>
-              <div className="inline-flex flex-wrap justify-center gap-2 text-xs pt-2">
+
+              {/* Channel Readiness Badges */}
+              <div className="inline-flex flex-wrap justify-center gap-2 text-xs">
+                <span
+                  className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full font-bold border ${
+                    nfcReady
+                      ? 'bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
+                      : 'bg-amber-50 dark:bg-amber-950 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-800'
+                  }`}
+                >
+                  <Radio className="w-3.5 h-3.5" />
+                  บัตร NFC: {nfcReady ? 'พร้อมใช้งาน' : 'กำลังเชื่อมต่อ...'}
+                </span>
+                <span
+                  className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full font-bold border ${
+                    qrCamRunning
+                      ? 'bg-indigo-50 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800'
+                      : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700'
+                  }`}
+                >
+                  <QrCode className="w-3.5 h-3.5" />
+                  กล้อง QR Code: {qrCamRunning ? 'พร้อมสแกน' : 'ยังไม่เปิดใช้งาน'}
+                </span>
+              </div>
+
+              <div className="inline-flex flex-wrap justify-center gap-2 text-xs pt-1">
                 <span className="px-3 py-1 rounded-full bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
-                  เช็คเข้า: 05:00 - 07:50 น.
+                  เช็คเข้า: {scanSchedule?.in_start || '05:00'} - {scanSchedule?.in_end || '07:50'} น.
                 </span>
                 <span className="px-3 py-1 rounded-full bg-indigo-50 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
-                  เช็คออก: 12:00 - 19:00 น.
+                  เช็คออก: {scanSchedule?.out_start || '12:00'} - {scanSchedule?.out_end || '19:00'} น.
                 </span>
                 <span className="px-3 py-1 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
                   หยุดวันเสาร์ - อาทิตย์

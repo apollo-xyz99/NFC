@@ -444,6 +444,8 @@ export default function App() {
     const sb = getSupabase();
     await sb.auth.signOut();
     setAdminUser(null);
+    setKioskQrOpen(false);
+    setQrCamRunning(false);
     showToast('ออกจากระบบ Admin แล้ว', 'info');
   };
 
@@ -466,6 +468,7 @@ export default function App() {
             latestScan={latestScan}
             todayFeed={todayFeed}
             timeSim={timeSim}
+            scanSchedule={scanSchedule}
             realtimeStatus={realtimeStatus}
             isAdmin={Boolean(adminUser)}
             qrCamRunning={qrCamRunning}
@@ -519,7 +522,7 @@ export default function App() {
         )}
       </main>
 
-      {(kioskQrOpen || qrCamRunning) && (
+      {Boolean(adminUser) && (kioskQrOpen || qrCamRunning) && (
         <Suspense fallback={null}>
           <QrScannerModal
             open={kioskQrOpen}
