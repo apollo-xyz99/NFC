@@ -1,0 +1,289 @@
+// Supabase-compatible Local SQLite Client + Hybrid Offline Sync Helpers
+const TOKEN_KEY = 'nfc_local_token';
+const MODE_KEY = 'nfc_backend_mode'; // 'cloud' | 'hybrid' | 'local'
+const LOCAL_URL_KEY = 'nfc_local_url';
+
+export function getBackendMode() {
+  const m = localStorage.getItem(MODE_KEY);
+  return ['cloud', 'hybrid', 'local'].includes(m) ? m : 'cloud';
+}
+
+export function getLocalServerUrl() {
+  const saved = (localStorage.getItem(LOCAL_URL_KEY) || '').trim().replace(/\/+$/, '');
+  if (saved) return saved;
+  // If served directly from local-server.mjs (port 3001), use current origin automatically
+  if (typeof window !== 'undefined' && window.location.port === '3001') {
+    return window.location.origin;
+  }
+  return 'http://localhost:3001';
+}
+
+export function setBackendConfig(mode, localUrl) {
+  if (['cloud', 'hybrid', 'local'].includes(mode)) {
+    localStorage.setItem(MODE_KEY, mode);
+  }
+  if (localUrl !== undefined) {
+    const clean = String(localUrl || '').trim().replace(/\/+$/, '');
+    if (clean) localStorage.setItem(LOCAL_URL_KEY, clean);
+    else localStorage.removeItem(LOCAL_URL_KEY);
+  }
+}
+
+export async function checkLocalServerHealth(url = getLocalServerUrl()) {
+  try {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 3000);
+    const res = await fetch(`${url}/api/health`, { signal: ctrl.signal });
+    clearTimeout(timer);
+    if (!res.ok) return { ok: false, error: `HTTP ${res.status}` };
+    return await res.json();
+  } catch (err) {
+    return { ok: false, error: err?.name === 'AbortError' ? 'เชื่อมต่อหมดเวลา (ตรวจสอบว่าเปิด npm run local แล้ว)' : err.message };
+  }
+}
+
+function makeQueryBuilder(baseUrl, table) {
+  const state = {
+    table,
+    action: 'select',
+    select: '*',
+    filters: [],
+    order: null,
+    range: null,
+    limit: null,
+    data: null,
+    onConflict: null,
+    maybeSingle: false,
+  };
+
+  const exec = async () => {
+    try {
+      const token = localStorage.getItem(TOKEN_KEY) || '';
+      const res = await fetch(`${baseUrl}/api/db/query`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify(state),
+      });
+      const json = await res.json();
+      if (!res.ok) return { data: null, error: json.error || { message: `HTTP ${res.status}` } };
+      return json;
+    } catch (err) {
+      return { data: null, error: { message: `เชื่อมต่อ Local Server ไม่ได้: ${err.message}` } };
+    }
+  };
+
+  const builder = {
+    select(cols = '*') { state.select = cols; return builder; },
+    insert(payload) { state.action = 'insert'; state.data = payload; return builder; },
+    update(payload) { state.action = 'update'; state.data = payload; return builder; },
+    upsert(payload, opts = {}) {
+      state.action = 'upsert';
+      state.data = payload;
+      state.onConflict = opts.onConflict || null;
+      return builder;
+    },
+    delete() { state.action = 'delete'; return builder; },
+    eq(col, val) { state.filters.push({ op: 'eq', col, val }); return builder; },
+    neq(col, val) { state.filters.push({ op: 'neq', col, val }); return builder; },
+    gt(col, val) { state.filters.push({ op: 'gt', col, val }); return builder; },
+    gte(col, val) { state.filters.push({ op: 'gte', col, val }); return builder; },
+    lte(col, val) { state.filters.push({ op: 'lte', col, val }); return builder; },
+    in(col, val) { state.filters.push({ op: 'in', col, val }); return builder; },
+    order(col, opts = {}) { state.order = { col, ascending: opts.ascending !== false }; return builder; },
+    range(from, to) { state.range = { from, to }; return builder; },
+    limit(n) { state.limit = n; return builder; },
+    maybeSingle() { state.maybeSingle = true; return builder; },
+    then(resolve, reject) { return exec().then(resolve, reject); },
+  };
+  return builder;
+}
+
+export function createLocalClient(baseUrl = getLocalServerUrl()) {
+  const cleanBase = baseUrl.replace(/\/+$/, '');
+  return {
+    __isLocal: true,
+    from(table) {
+      return makeQueryBuilder(cleanBase, table);
+    },
+    async rpc(fnName, params = {}) {
+      try {
+        const token = localStorage.getItem(TOKEN_KEY) || '';
+        const res = await fetch(`${cleanBase}/api/rpc/${encodeURIComponent(fnName)}`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          },
+          body: JSON.stringify(params),
+        });
+        const json = await res.json();
+        if (!res.ok) return { data: null, error: json.error || { message: `HTTP ${res.status}` } };
+        return json;
+      } catch (err) {
+        return { data: null, error: { message: `เชื่อมต่อ Local Server ไม่ได้: ${err.message}` } };
+      }
+    },
+    auth: {
+      async getSession() {
+        const token = localStorage.getItem(TOKEN_KEY) || '';
+        if (!token) return { data: { session: null }, error: null };
+        try {
+          const res = await fetch(`${cleanBase}/api/auth/session`, {
+            headers: { Authorization: `Bearer ${token}` },
+          });
+          return await res.json();
+        } catch {
+          return { data: { session: null }, error: null };
+        }
+      },
+      async signInWithPassword({ email, password }) {
+        try {
+          const res = await fetch(`${cleanBase}/api/auth/login`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email, password }),
+          });
+          const json = await res.json();
+          if (!res.ok || json.error) return { data: null, error: json.error || { message: 'เข้าสู่ระบบ Local ไม่สำเร็จ' } };
+          if (json.data?.session?.access_token) {
+            localStorage.setItem(TOKEN_KEY, json.data.session.access_token);
+          }
+          return json;
+        } catch (err) {
+          return { data: null, error: { message: `เชื่อมต่อ Local Server ไม่ได้: ${err.message}` } };
+        }
+      },
+      async signOut() {
+        const token = localStorage.getItem(TOKEN_KEY) || '';
+        localStorage.removeItem(TOKEN_KEY);
+        if (token) {
+          fetch(`${cleanBase}/api/auth/logout`, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${token}` },
+          }).catch(() => {});
+        }
+        return { error: null };
+      },
+    },
+    storage: {
+      from() {
+        return {
+          async upload(filePath, blob) {
+            try {
+              const res = await fetch(`${cleanBase}/api/photos/${encodeURIComponent(filePath)}`, {
+                method: 'POST',
+                headers: { 'Content-Type': blob.type || 'image/jpeg' },
+                body: blob,
+              });
+              const json = await res.json();
+              if (!res.ok) return { data: null, error: json.error || { message: `HTTP ${res.status}` } };
+              return { data: { path: filePath }, error: null };
+            } catch (err) {
+              return { data: null, error: { message: err.message } };
+            }
+          },
+          getPublicUrl(filePath) {
+            return { data: { publicUrl: `${cleanBase}/photos/${encodeURIComponent(filePath)}` } };
+          },
+        };
+      },
+    },
+    channel() {
+      const ch = {
+        on() { return ch; },
+        subscribe(cb) {
+          setTimeout(() => cb?.('SUBSCRIBED'), 50);
+          return ch;
+        },
+      };
+      return ch;
+    },
+    removeChannel() {},
+  };
+}
+
+// Hybrid Mode: fallback scan directly to Local PC SQLite & queue for later Supabase sync
+export async function runLocalFallbackRpc(fnName, params = {}, queueForCloud = true) {
+  const url = getLocalServerUrl();
+  const res = await fetch(`${url}/rest/v1/rpc/${encodeURIComponent(fnName)}`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(queueForCloud ? { 'x-queue-sync': '1' } : {}),
+    },
+    body: JSON.stringify(params),
+  });
+  if (!res.ok) throw new Error(`Local Server HTTP ${res.status}`);
+  return await res.json();
+}
+
+export async function getLocalPendingQueue() {
+  try {
+    const res = await fetch(`${getLocalServerUrl()}/api/sync/queue`);
+    if (!res.ok) return [];
+    const json = await res.json();
+    return json.items || [];
+  } catch {
+    return [];
+  }
+}
+
+// Sync all pending offline scans from Local PC SQLite up to Supabase Cloud
+export async function syncLocalQueueToSupabase(cloudSb) {
+  const items = await getLocalPendingQueue();
+  if (!items.length) return { total: 0, synced: 0, failed: 0 };
+
+  const syncedIds = [];
+  let failed = 0;
+  for (const item of items) {
+    try {
+      const rpcCall =
+        item.scan_type === 'QR' && item.student_code
+          ? cloudSb.rpc('record_qr_scan', { p_student_code: item.student_code })
+          : cloudSb.rpc('record_scan', { p_uid: item.card_uid });
+      const { error } = await rpcCall;
+      if (error) {
+        // Fallback if record_qr_scan isn't deployed yet on cloud
+        if (item.scan_type === 'QR' && item.card_uid) {
+          const retry = await cloudSb.rpc('record_scan', { p_uid: item.card_uid });
+          if (retry.error) throw retry.error;
+        } else {
+          throw error;
+        }
+      }
+      syncedIds.push(item.id);
+    } catch {
+      failed++;
+    }
+  }
+
+  if (syncedIds.length > 0) {
+    await fetch(`${getLocalServerUrl()}/api/sync/mark-synced`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ids: syncedIds }),
+    });
+  }
+  return { total: items.length, synced: syncedIds.length, failed };
+}
+
+// Mirror students + settings from Supabase Cloud -> Local PC SQLite (prepares Plan B & Offline Fallback!)
+export async function mirrorSupabaseToLocal(cloudSb, fetchAllFn) {
+  const localSb = createLocalClient();
+  const students = await fetchAllFn('students', '*', 'student_code', true);
+  for (let i = 0; i < students.length; i += 100) {
+    const { error } = await localSb.from('students').upsert(students.slice(i, i + 100), { onConflict: 'student_code' });
+    if (error) throw new Error(error.message);
+  }
+  const { data: settings } = await cloudSb
+    .from('system_settings')
+    .select('key, value')
+    .in('key', ['custom_holidays', 'scan_schedule', 'qr_config']);
+  if (settings?.length) {
+    await localSb.from('system_settings').upsert(settings, { onConflict: 'key' });
+  }
+  return { studentCount: students.length, settingsCount: settings?.length || 0 };
+}

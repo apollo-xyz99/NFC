@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
-  Wifi, Clock, Calendar, CreditCard, CheckCircle2, AlertTriangle, Cpu, Users, LogIn, LogOut, QrCode, Radio, Maximize2, Minimize2,
+  Wifi, Clock, Calendar, CreditCard, CheckCircle2, AlertTriangle, Cpu, Users, LogIn, LogOut, QrCode, Radio, Maximize2, Minimize2, Usb, HardDrive,
 } from 'lucide-react';
 import { fmtTime, THAI_DAYS, THAI_MONTHS_FULL } from '../lib/supabase';
 import TimeSimControls from '../components/TimeSimControls';
@@ -17,6 +17,10 @@ export default function KioskView({
   realtimeStatus,
   isAdmin,
   qrCamRunning,
+  backendMode = 'cloud',
+  pendingLocalSync = 0,
+  usbConnected = false,
+  onToggleUsbEsp32,
   kioskOptions = { fullscreenBtn: false, voiceAnnounce: false },
   isFullscreen = false,
   onToggleFullscreen,
@@ -101,6 +105,23 @@ export default function KioskView({
             </button>
           )}
 
+          {backendMode !== 'cloud' && (
+            <span
+              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold border ${
+                backendMode === 'local'
+                  ? 'bg-teal-50 dark:bg-teal-950 text-teal-700 dark:text-teal-300 border-teal-200 dark:border-teal-800'
+                  : 'bg-sky-50 dark:bg-sky-950 text-sky-700 dark:text-sky-300 border-sky-200 dark:border-sky-800'
+              }`}
+            >
+              <HardDrive className="w-3.5 h-3.5" />
+              {backendMode === 'local'
+                ? 'Local SQLite (แผน 2)'
+                : pendingLocalSync > 0
+                ? `Hybrid (รอซิงค์ ${pendingLocalSync})`
+                : 'Hybrid (สำรองในคอม)'}
+            </span>
+          )}
+
           {/* QR Scanner Control — Admin ONLY */}
           {isAdmin && (
             <button
@@ -115,6 +136,23 @@ export default function KioskView({
               {qrCamRunning && <span className="w-2 h-2 rounded-full bg-white animate-pulse" />}
               <QrCode className="w-3.5 h-3.5" />
               {qrCamRunning ? 'ดูกล้อง QR (Admin)' : 'เปิดสแกน QR (Admin)'}
+            </button>
+          )}
+
+          {/* Direct USB ESP32 Bridge — Admin ONLY (when Chrome/Edge supports Web Serial) */}
+          {isAdmin && typeof navigator !== 'undefined' && 'serial' in navigator && (
+            <button
+              type="button"
+              onClick={onToggleUsbEsp32}
+              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold border transition cursor-pointer ${
+                usbConnected
+                  ? 'bg-emerald-600 text-white border-emerald-600'
+                  : 'bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700'
+              }`}
+              title="เสียบสาย USB จาก ESP32 ตรงเข้าคอม — สแกนได้แม้ Wi-Fi / Router พัง!"
+            >
+              <Usb className="w-3.5 h-3.5" />
+              {usbConnected ? 'ESP32 USB เชื่อมอยู่' : 'เชื่อม ESP32 (USB)'}
             </button>
           )}
           {kioskOptions?.fullscreenBtn && (

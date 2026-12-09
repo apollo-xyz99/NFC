@@ -1,4 +1,15 @@
 import { createClient } from '@supabase/supabase-js';
+import {
+  getBackendMode, getLocalServerUrl, setBackendConfig, createLocalClient,
+  checkLocalServerHealth, runLocalFallbackRpc, getLocalPendingQueue,
+  syncLocalQueueToSupabase, mirrorSupabaseToLocal,
+} from './localAdapter';
+
+export {
+  getBackendMode, getLocalServerUrl, setBackendConfig,
+  checkLocalServerHealth, runLocalFallbackRpc, getLocalPendingQueue,
+  syncLocalQueueToSupabase, mirrorSupabaseToLocal,
+};
 
 export const DEFAULT_SB_URL = 'https://fruuxilgwnoamuulvxwm.supabase.co';
 export const DEFAULT_SB_KEY = 'sb_publishable_tdn9wcZGuSquA9zjYOjGzQ_8SMRkmTY';
@@ -7,29 +18,49 @@ export function getSbConfig() {
   return {
     url: localStorage.getItem('nfc_sb_url') || DEFAULT_SB_URL,
     key: localStorage.getItem('nfc_sb_key') || DEFAULT_SB_KEY,
+    mode: getBackendMode(),
+    localUrl: getLocalServerUrl(),
   };
 }
 
 let _sb = null;
+let _cloudSb = null;
+
+export function getCloudSupabase() {
+  if (!_cloudSb) {
+    const { url, key } = getSbConfig();
+    _cloudSb = createClient(url, key);
+  }
+  return _cloudSb;
+}
+
 export function getSupabase() {
   if (!_sb) {
-    const { url, key } = getSbConfig();
-    _sb = createClient(url, key);
+    if (getBackendMode() === 'local') {
+      _sb = createLocalClient(getLocalServerUrl());
+    } else {
+      _sb = getCloudSupabase();
+    }
   }
   return _sb;
 }
 
-export function resetSupabaseClient(url, key) {
-  if (url && key) {
-    localStorage.setItem('nfc_sb_url', url.trim());
-    localStorage.setItem('nfc_sb_key', key.trim());
-  } else {
-    localStorage.removeItem('nfc_sb_url');
-    localStorage.removeItem('nfc_sb_key');
+export function resetSupabaseClient(url, key, mode, localUrl) {
+  if (url !== undefined && key !== undefined) {
+    if (url && key) {
+      localStorage.setItem('nfc_sb_url', url.trim());
+      localStorage.setItem('nfc_sb_key', key.trim());
+    } else {
+      localStorage.removeItem('nfc_sb_url');
+      localStorage.removeItem('nfc_sb_key');
+    }
   }
-  const cfg = getSbConfig();
-  _sb = createClient(cfg.url, cfg.key);
-  return _sb;
+  if (mode !== undefined || localUrl !== undefined) {
+    setBackendConfig(mode ?? getBackendMode(), localUrl);
+  }
+  _cloudSb = null;
+  _sb = null;
+  return getSupabase();
 }
 
 /**

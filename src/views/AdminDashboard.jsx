@@ -3,7 +3,7 @@ import {
   ShieldCheck, Calendar, Users, Zap, FileSpreadsheet, Database, Settings, LogOut,
   Plus, Trash2, Edit3, Search, ChevronLeft, ChevronRight, Download, UploadCloud,
   RefreshCw, Layers, CheckCircle2, CloudUpload, FileDown, X, Cpu, ClipboardCheck,
-  CreditCard, GraduationCap, Camera, Loader2, QrCode, Printer,
+  CreditCard, GraduationCap, Camera, Loader2, QrCode, Printer, HardDrive,
 } from 'lucide-react';
 import ReportsCenter from '../components/ReportsCenter';
 import StudentPicker from '../components/StudentPicker';
@@ -14,7 +14,8 @@ const Esp32Lab3D = lazy(() => import('./Esp32Lab3D'));
 const BulkImportPanel = lazy(() => import('../components/BulkImportPanel'));
 const IdCardPrintModal = lazy(() => import('../components/IdCardPrintModal'));
 import {
-  getSupabase, getSbConfig, resetSupabaseClient, fetchAllRows,
+  getSupabase, getCloudSupabase, getSbConfig, resetSupabaseClient, fetchAllRows,
+  checkLocalServerHealth, syncLocalQueueToSupabase, mirrorSupabaseToLocal,
   fmtTime, parseMinutes, calcDuration, fmtDate, getTodayStr,
   THAI_MONTHS_FULL, THAI_DAYS, downloadBlob, csvCell, uploadStudentPhoto,
 } from '../lib/supabase';
@@ -28,7 +29,7 @@ const ADMIN_TABS = [
   { id: 'school-tools', label: 'ตั้งค่าเวลา/QR/วันหยุด', Icon: GraduationCap },
   { id: 'lab3d', label: 'จำลอง ESP32 3D', Icon: Cpu },
   { id: 'backup', label: 'สำรอง / กู้คืน & ลบเก่า', Icon: Database },
-  { id: 'config', label: 'ตั้งค่า Supabase', Icon: Settings },
+  { id: 'config', label: 'ตั้งค่า & โหมด Local', Icon: Settings },
 ];
 
 export default function AdminDashboard({
@@ -161,10 +162,56 @@ export default function AdminDashboard({
   const [cohortYear, setCohortYear] = useState('');
   const [cohortClass, setCohortClass] = useState('');
 
-  // Supabase config
+  // Supabase & Local Server (Hybrid / Plan B) config
   const initCfg = getSbConfig();
   const [cfgUrl, setCfgUrl] = useState(initCfg.url);
   const [cfgKey, setCfgKey] = useState(initCfg.key);
+  const [cfgMode, setCfgMode] = useState(initCfg.mode || 'cloud');
+  const [cfgLocalUrl, setCfgLocalUrl] = useState(initCfg.localUrl || 'http://localhost:3001');
+  const [localHealth, setLocalHealth] = useState(null);
+  const [syncBusy, setSyncBusy] = useState(false);
+
+  const handleCheckLocalHealth = async (url = cfgLocalUrl) => {
+    const res = await checkLocalServerHealth(url);
+    setLocalHealth(res);
+    if (res.ok) {
+      showToast(`เชื่อมต่อ Local SQLite สำเร็จ (นักเรียน ${res.counts?.students ?? 0} คน, รอซิงค์ ${res.counts?.pendingSync ?? 0})`, 'success');
+    } else {
+      showToast(`เชื่อมต่อ Local Server ไม่ได้: ${res.error}`, 'warning');
+    }
+  };
+
+  const handleMirrorToLocal = async () => {
+    setSyncBusy(true);
+    try {
+      const health = await checkLocalServerHealth(cfgLocalUrl);
+      if (!health.ok) throw new Error('กรุณารัน npm.cmd run local บนคอมพิวเตอร์ก่อน');
+      const res = await mirrorSupabaseToLocal(getCloudSupabase(), fetchAllRows);
+      showToast(`คัดลอกข้อมูลจาก Supabase ลงคอมแล้ว (${res.studentCount} คน + ${res.settingsCount} ตั้งค่า) พร้อมใช้แผน 2!`, 'success', 5000);
+      handleCheckLocalHealth(cfgLocalUrl);
+    } catch (err) {
+      showToast('สำรองข้อมูลลงคอมไม่สำเร็จ: ' + err.message, 'error');
+    } finally {
+      setSyncBusy(false);
+    }
+  };
+
+  const handleManualSyncUp = async () => {
+    setSyncBusy(true);
+    try {
+      const res = await syncLocalQueueToSupabase(getCloudSupabase());
+      if (res.total === 0) {
+        showToast('ไม่มีข้อมูลค้างซิงค์ในคอมพิวเตอร์', 'info');
+      } else {
+        showToast(`ซิงค์ขึ้น Supabase สำเร็จ ${res.synced}/${res.total} รายการ`, res.failed ? 'warning' : 'success');
+      }
+      handleCheckLocalHealth(cfgLocalUrl);
+    } catch (err) {
+      showToast('ซิงค์ขึ้น Supabase ไม่สำเร็จ: ' + err.message, 'error');
+    } finally {
+      setSyncBusy(false);
+    }
+  };
 
   const loadMonthAttendance = async () => {
     const y = calDate.getFullYear();
@@ -652,6 +699,37 @@ export default function AdminDashboard({
               {loginBusy ? 'กำลังเข้าสู่ระบบ...' : 'เข้าสู่ระบบ Admin'}
             </button>
           </form>
+
+          {/* Quick Plan B Switcher right on Login Card (works even if Supabase is down!) */}
+          <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex flex-col gap-2 text-[11px]">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-slate-500">
+                โหมดปัจจุบัน: <b className="text-slate-800 dark:text-slate-200">{cfgMode === 'local' ? '💻 Local ในเครื่อง (แผน 2)' : cfgMode === 'hybrid' ? '⚡ Hybrid (Cloud+คอม)' : '☁ Supabase Cloud'}</b>
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  const next = cfgMode === 'local' ? 'cloud' : 'local';
+                  setCfgMode(next);
+                  resetSupabaseClient(undefined, undefined, next, cfgLocalUrl);
+                  if (next === 'local') {
+                    setEmail('admin@local');
+                    setPassword('admin1234');
+                  }
+                  showToast(next === 'local' ? 'สลับเป็นโหมด Local ในเครื่องแล้ว (รัน npm.cmd run local)' : 'สลับกลับไปใช้ Supabase Cloud แล้ว', 'info');
+                  onConfigChanged();
+                }}
+                className="text-teal-600 dark:text-teal-400 font-bold hover:underline cursor-pointer"
+              >
+                {cfgMode === 'local' ? 'กลับไปใช้ Supabase' : 'สลับเป็นโหมด Local (แผน 2)'}
+              </button>
+            </div>
+            {cfgMode === 'local' && (
+              <p className="text-[10px] text-teal-700 dark:text-teal-300 bg-teal-50 dark:bg-teal-950/60 px-2.5 py-1.5 rounded-xl">
+                รหัสเริ่มต้น Local Admin: <b>admin@local</b> / <b>admin1234</b> (รันเซิร์ฟเวอร์ด้วย <code className="font-mono">npm.cmd run local</code>)
+              </p>
+            )}
+          </div>
         </div>
       </div>
     );
@@ -1220,46 +1298,141 @@ export default function AdminDashboard({
         </div>
       )}
 
-      {/* Sub-Tab 6: Supabase Config */}
+      {/* Sub-Tab 6: Supabase + Local SQLite (Hybrid & Plan B Standalone) Config */}
       {subTab === 'config' && (
-        <div className="bg-white dark:bg-slate-900 rounded-3xl p-6 border border-slate-200 dark:border-slate-800 max-w-xl space-y-4 text-xs">
-          <h3 className="font-bold text-sm">ตั้งค่าการเชื่อมต่อ Supabase</h3>
-          <div>
-            <label className="block font-semibold mb-1">Project URL</label>
-            <input type="text" value={cfgUrl} onChange={(e) => setCfgUrl(e.target.value)} className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 font-mono" />
+        <div className="space-y-5 max-w-2xl text-xs">
+          {/* Mode Selector Card */}
+          <div className="bg-white dark:bg-slate-900 rounded-3xl p-6 border border-slate-200 dark:border-slate-800 space-y-4">
+            <div>
+              <h3 className="font-bold text-sm sm:text-base flex items-center gap-2 text-slate-900 dark:text-white">
+                <HardDrive className="w-4 h-4 text-teal-600" />
+                โหมดฐานข้อมูล: Cloud / Hybrid (กันเน็ตหลุด) / Local จบในเครื่อง (แผน 2)
+              </h3>
+              <p className="text-[11px] text-slate-500 mt-0.5">
+                ใช้ SQLite ฟรี 100% บนคอมพิวเตอร์ (`data/local_nfc.db`) ไม่ต้องลง XAMPP/Docker เปิดดูได้ด้วย DB Browser for SQLite
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              {[
+                { id: 'cloud', title: '☁ Supabase Cloud', desc: 'ออนไลน์อย่างเดียว (เหมาะกับ Vercel)' },
+                { id: 'hybrid', title: '⚡ Hybrid (แนะนำ)', desc: 'เน็ตปกติใช้ Supabase • เน็ตล่มลงคอมแล้วซิงค์ขึ้นให้อัตโนมัติ' },
+                { id: 'local', title: '💻 Local จบในเครื่อง', desc: 'แผน 2 ฟรี 100% ไม่ง้อ Supabase / อินเทอร์เน็ต' },
+              ].map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => setCfgMode(m.id)}
+                  className={`p-3 rounded-2xl border text-left transition cursor-pointer ${
+                    cfgMode === m.id
+                      ? 'bg-teal-50 dark:bg-teal-950/60 border-teal-500 ring-2 ring-teal-500/20'
+                      : 'bg-slate-50 dark:bg-slate-800/40 border-slate-200 dark:border-slate-700 hover:border-slate-300'
+                  }`}
+                >
+                  <div className="font-bold text-slate-900 dark:text-white">{m.title}</div>
+                  <div className="text-[10px] text-slate-500 mt-1 leading-relaxed">{m.desc}</div>
+                </button>
+              ))}
+            </div>
+
+            <div>
+              <label className="block font-semibold mb-1">Local PC Server URL (รันด้วย <code className="font-mono">npm.cmd run local</code>)</label>
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={cfgLocalUrl}
+                  onChange={(e) => setCfgLocalUrl(e.target.value)}
+                  placeholder="http://localhost:3001"
+                  className="flex-1 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 font-mono"
+                />
+                <button
+                  type="button"
+                  onClick={() => handleCheckLocalHealth(cfgLocalUrl)}
+                  className="px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 font-bold cursor-pointer flex-none"
+                >
+                  ทดสอบ Local Server
+                </button>
+              </div>
+              {localHealth && (
+                <div className={`mt-2 p-2.5 rounded-xl border text-[11px] ${
+                  localHealth.ok
+                    ? 'bg-emerald-50 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200'
+                    : 'bg-amber-50 dark:bg-amber-950/50 border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-200'
+                }`}>
+                  {localHealth.ok ? (
+                    <>
+                      <b>✔ เชื่อมต่อ Local SQLite สำเร็จ!</b> นักเรียนในคอม: <b>{localHealth.counts?.students ?? 0} คน</b> • ประวัติ: <b>{localHealth.counts?.attendance ?? 0} แถว</b> • ค้างซิงค์ขึ้น Cloud: <b>{localHealth.counts?.pendingSync ?? 0} รายการ</b>
+                      <div className="font-mono text-[10px] opacity-80 mt-0.5 truncate">ไฟล์ DB: {localHealth.dbPath}</div>
+                    </>
+                  ) : (
+                    <>✘ ยังไม่พบ Local Server ({localHealth.error}) — เปิด Terminal แล้วรัน <code className="font-mono font-bold">npm.cmd run local</code></>
+                  )}
+                </div>
+              )}
+            </div>
+
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                disabled={syncBusy}
+                onClick={handleMirrorToLocal}
+                className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white font-bold cursor-pointer"
+              >
+                {syncBusy ? 'กำลังดำเนินการ...' : '1. ดึงข้อมูลจาก Supabase มาเก็บสำรองในคอม'}
+              </button>
+              <button
+                type="button"
+                disabled={syncBusy}
+                onClick={handleManualSyncUp}
+                className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-bold cursor-pointer"
+              >
+                2. ซิงค์คิว Offline จากคอมขึ้น Supabase ตอนนี้
+              </button>
+            </div>
           </div>
-          <div>
-            <label className="block font-semibold mb-1">Publishable / Anon Key</label>
-            <input type="text" value={cfgKey} onChange={(e) => setCfgKey(e.target.value)} className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 font-mono" />
-          </div>
-          <div className="flex gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                resetSupabaseClient(cfgUrl, cfgKey);
-                showToast('บันทึกการเชื่อมต่อ Supabase ใหม่แล้ว', 'success');
-                onConfigChanged();
-              }}
-              className="px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-bold cursor-pointer"
-            >
-              บันทึกการเชื่อมต่อ
-            </button>
-            <button
-              type="button"
-              onClick={async () => {
-                const ok = await showConfirm({ title: 'คืนค่าเริ่มต้น', message: 'ต้องการคืนค่า URL และ Key กลับเป็นค่าเริ่มต้นใช่หรือไม่?', confirmType: 'warning' });
-                if (!ok) return;
-                resetSupabaseClient(null, null);
-                const def = getSbConfig();
-                setCfgUrl(def.url);
-                setCfgKey(def.key);
-                showToast('คืนค่าเริ่มต้นเรียบร้อย', 'success');
-                onConfigChanged();
-              }}
-              className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 font-semibold cursor-pointer"
-            >
-              คืนค่าเริ่มต้น
-            </button>
+
+          {/* Supabase Cloud Credentials Card */}
+          <div className="bg-white dark:bg-slate-900 rounded-3xl p-6 border border-slate-200 dark:border-slate-800 space-y-4">
+            <h3 className="font-bold text-sm">ตั้งค่าการเชื่อมต่อ Supabase Cloud</h3>
+            <div>
+              <label className="block font-semibold mb-1">Project URL</label>
+              <input type="text" value={cfgUrl} onChange={(e) => setCfgUrl(e.target.value)} className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 font-mono" />
+            </div>
+            <div>
+              <label className="block font-semibold mb-1">Publishable / Anon Key</label>
+              <input type="text" value={cfgKey} onChange={(e) => setCfgKey(e.target.value)} className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 font-mono" />
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  resetSupabaseClient(cfgUrl, cfgKey, cfgMode, cfgLocalUrl);
+                  showToast(`บันทึกโหมด ${cfgMode.toUpperCase()} และการเชื่อมต่อเรียบร้อยแล้ว`, 'success');
+                  onConfigChanged();
+                }}
+                className="px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-bold cursor-pointer"
+              >
+                บันทึกโหมดและการเชื่อมต่อ
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  const ok = await showConfirm({ title: 'คืนค่าเริ่มต้น', message: 'ต้องการคืนค่า URL, Key และโหมดกลับเป็นค่าเริ่มต้นใช่หรือไม่?', confirmType: 'warning' });
+                  if (!ok) return;
+                  resetSupabaseClient(null, null, 'cloud', 'http://localhost:3001');
+                  const def = getSbConfig();
+                  setCfgUrl(def.url);
+                  setCfgKey(def.key);
+                  setCfgMode(def.mode);
+                  setCfgLocalUrl(def.localUrl);
+                  showToast('คืนค่าเริ่มต้นเรียบร้อย', 'success');
+                  onConfigChanged();
+                }}
+                className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 font-semibold cursor-pointer"
+              >
+                คืนค่าเริ่มต้น
+              </button>
+            </div>
           </div>
         </div>
       )}

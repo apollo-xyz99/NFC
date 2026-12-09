@@ -4,7 +4,10 @@ import ToastContainer from './components/Toast';
 import ConfirmModal from './components/ConfirmModal';
 import KioskView from './views/KioskView';
 import StudentPortal from './views/StudentPortal';
-import { getSupabase, fetchAllRows, getTodayStr, playBeep } from './lib/supabase';
+import {
+  getSupabase, getCloudSupabase, fetchAllRows, getTodayStr, playBeep,
+  getBackendMode, runLocalFallbackRpc, getLocalPendingQueue, syncLocalQueueToSupabase,
+} from './lib/supabase';
 import { DEFAULT_QR_CONFIG } from './lib/qrToken';
 
 const AdminDashboard = lazy(() => import('./views/AdminDashboard'));
@@ -41,8 +44,15 @@ export default function App() {
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [kioskQrOpen, setKioskQrOpen] = useState(false);
   const [qrCamRunning, setQrCamRunning] = useState(false);
+  const [backendMode, setBackendMode] = useState(() => getBackendMode());
+  const [bootTick, setBootTick] = useState(0);
+  const [pendingLocalSync, setPendingLocalSync] = useState(0);
+  const [usbConnected, setUsbConnected] = useState(false);
   const [realtimeStatus, setRealtimeStatus] = useState('กำลังเชื่อมต่อ Realtime...');
   const qrMethodMapRef = useRef({}); // tracks QR scans by `${work_date}:${student_code}` even before SQL migration
+  const usbPortRef = useRef(null);
+  const usbReaderRef = useRef(null);
+  const handleRunScanRef = useRef(null);
 
   // Toasts & Confirm Modal
   const [toasts, setToasts] = useState([]);
@@ -251,13 +261,20 @@ export default function App() {
 
   // Initial session, data & Realtime setup
   const bootSystem = useCallback(async () => {
+    const mode = getBackendMode();
+    setBackendMode(mode);
+    setBootTick((t) => t + 1);
     const sb = getSupabase();
-    const { data: sess } = await sb.auth.getSession();
-    setAdminUser(sess?.session?.user || null);
-    // Seed lastSeenScanIdRef so old scans don't flash on page reload
-    const { data: latestRow } = await sb.from('live_scans').select('id').order('id', { ascending: false }).limit(1);
-    if (latestRow?.[0]?.id) lastSeenScanIdRef.current = latestRow[0].id;
-    await Promise.all([loadTimeSim(), loadStudents()]);
+    try {
+      const { data: sess } = await sb.auth.getSession();
+      setAdminUser(sess?.session?.user || null);
+      // Seed lastSeenScanIdRef so old scans don't flash on page reload
+      const { data: latestRow } = await sb.from('live_scans').select('id').order('id', { ascending: false }).limit(1);
+      lastSeenScanIdRef.current = latestRow?.[0]?.id || 0;
+      await Promise.all([loadTimeSim(), loadStudents()]);
+    } catch (err) {
+      console.warn('bootSystem:', err);
+    }
   }, [loadStudents, loadTimeSim]);
 
   useEffect(() => {
@@ -285,8 +302,13 @@ export default function App() {
         loadTimeSimRef.current?.();
       })
       .subscribe((status) => {
-        if (status === 'SUBSCRIBED') setRealtimeStatus('Realtime พร้อมทำงาน (ดักฟัง Velxio / ESP32 อัตโนมัติ)');
-        else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') setRealtimeStatus('โหมดซิงค์อัตโนมัติ (Polling 1.5s)');
+        if (getBackendMode() === 'local') {
+          setRealtimeStatus('Local SQLite Server พร้อมทำงาน (LAN / USB)');
+        } else if (status === 'SUBSCRIBED') {
+          setRealtimeStatus('Realtime พร้อมทำงาน (ดักฟัง Velxio / ESP32 อัตโนมัติ)');
+        } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+          setRealtimeStatus('โหมดซิงค์อัตโนมัติ (Polling 1.5s)');
+        }
       });
 
     // Polling fallback catches Velxio / ESP32 scans even if WebSocket Realtime drops or publication is off
@@ -312,7 +334,107 @@ export default function App() {
       clearInterval(pollId);
       sb.removeChannel(ch);
     };
-  }, []);
+  }, [bootTick]);
+
+  // Hybrid Mode Auto-Sync: when internet/Supabase is online, flush any offline scans stored in Local PC SQLite
+  useEffect(() => {
+    if (backendMode !== 'hybrid') {
+      setPendingLocalSync(0);
+      return;
+    }
+    let stopped = false;
+    const checkAndSync = async () => {
+      try {
+        const queue = await getLocalPendingQueue();
+        if (stopped) return;
+        setPendingLocalSync(queue.length);
+        if (queue.length > 0 && navigator.onLine) {
+          const res = await syncLocalQueueToSupabase(getCloudSupabase());
+          if (!stopped && res.synced > 0) {
+            setPendingLocalSync(res.failed);
+            loadTodayFeedRef.current?.();
+            showToast(`ซิงค์ข้อมูลสำรองจากคอมขึ้น Supabase สำเร็จ ${res.synced} รายการ!`, 'success');
+          }
+        }
+      } catch {
+        // Local server may not be running right now
+      }
+    };
+    checkAndSync();
+    const id = setInterval(checkAndSync, 20000);
+    return () => {
+      stopped = true;
+      clearInterval(id);
+    };
+  }, [backendMode, showToast]);
+
+  // Direct USB Serial Bridge (Web Serial API) — works even when Wi-Fi & Router are completely down!
+  const handleToggleUsbEsp32 = async () => {
+    if (!('serial' in navigator)) {
+      return showToast('เบราว์เซอร์นี้ไม่รองรับ Web Serial (กรุณาใช้ Chrome หรือ Edge บนคอมพิวเตอร์)', 'warning');
+    }
+    if (usbConnected) {
+      try {
+        await usbReaderRef.current?.cancel();
+        await usbPortRef.current?.close();
+      } catch {}
+      usbReaderRef.current = null;
+      usbPortRef.current = null;
+      setUsbConnected(false);
+      showToast('ตัดการเชื่อมต่อ ESP32 (USB) แล้ว', 'info');
+      return;
+    }
+    try {
+      const port = await navigator.serial.requestPort();
+      await port.open({ baudRate: 115200 });
+      usbPortRef.current = port;
+      setUsbConnected(true);
+      showToast('เชื่อมต่อ ESP32 ผ่านสาย USB สำเร็จ! แตะบัตรได้เลยแม้ไม่มี Wi-Fi', 'success');
+
+      const decoder = new TextDecoderStream();
+      port.readable.pipeTo(decoder.writable).catch(() => {});
+      const reader = decoder.readable.getReader();
+      usbReaderRef.current = reader;
+
+      let buffer = '';
+      let lastUid = '';
+      let lastAt = 0;
+
+      (async () => {
+        try {
+          while (true) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            buffer += value || '';
+            const lines = buffer.split(/\r?\n/);
+            buffer = lines.pop() || '';
+            for (const line of lines) {
+              const m = line.match(/UID:\s*([0-9A-Fa-f]{2}(?:\s+[0-9A-Fa-f]{2}){3,7})/);
+              if (m) {
+                const uid = m[1].trim().replace(/\s+/g, ' ').toUpperCase();
+                const now = Date.now();
+                if (uid !== lastUid || now - lastAt > 3000) {
+                  lastUid = uid;
+                  lastAt = now;
+                  handleRunScanRef.current?.(uid, 'NFC');
+                }
+              }
+            }
+          }
+        } catch {
+          // Port unplugged or closed
+        } finally {
+          setUsbConnected(false);
+          usbReaderRef.current = null;
+          usbPortRef.current = null;
+        }
+      })();
+    } catch (err) {
+      if (err?.name !== 'NotFoundError') {
+        showToast('เชื่อมต่อ USB ESP32 ไม่สำเร็จ: ' + err.message, 'error');
+      }
+    }
+  };
 
   const handleRunScan = async (uid, method = 'NFC', studentCodeHint = '') => {
     const cleanUid = String(uid || '').trim().toUpperCase();
@@ -339,10 +461,30 @@ export default function App() {
       );
       return tagged;
     } catch (err) {
+      // Hybrid Auto-Fallback: if Supabase/internet fails, store locally in PC SQLite and queue for sync!
+      if (getBackendMode() === 'hybrid') {
+        try {
+          const localData = await runLocalFallbackRpc('record_scan', { p_uid: cleanUid }, true);
+          const tagged = {
+            ...localData,
+            scan_method: method,
+            message: `${localData?.message || ''} (บันทึกลงคอม Offline รอซิงค์ Supabase)`,
+          };
+          token.shown = true;
+          showScanCard(tagged, false);
+          setPendingLocalSync((n) => n + 1);
+          showToast(`[Offline สำรองลงคอม] ${tagged.full_name || cleanUid} (จะซิงค์ขึ้น Supabase อัตโนมัติเมื่อเน็ตมา)`, 'warning', 4500);
+          return tagged;
+        } catch (localErr) {
+          showToast('เชื่อมต่อทั้ง Supabase และ Local Server ไม่ได้: ' + localErr.message, 'error');
+          return null;
+        }
+      }
       showToast('เกิดข้อผิดพลาดในการสแกน: ' + err.message, 'error');
       return null;
     }
   };
+  handleRunScanRef.current = handleRunScan;
 
   const handleRunQrScan = async (studentCode, studentObj) => {
     const code = String(studentCode).trim();
@@ -379,6 +521,24 @@ export default function App() {
       showToast(`${stu.full_name} ยังไม่มีบัตร NFC — กรุณารัน schema.sql ล่าสุดเพื่อเปิดใช้เช็ค QR โดยไม่ต้องผูกบัตร`, 'warning', 5500);
       return { status: 'unknown', scan_method: 'QR', full_name: stu.full_name, student_code: stu.student_code, message: 'กรุณารัน schema.sql ล่าสุด หรือผูกบัตร NFC ก่อน' };
     } catch (err) {
+      if (getBackendMode() === 'hybrid') {
+        try {
+          const localData = await runLocalFallbackRpc('record_qr_scan', { p_student_code: code }, true);
+          const tagged = {
+            ...localData,
+            scan_method: 'QR',
+            message: `${localData?.message || ''} (บันทึกลงคอม Offline รอซิงค์ Supabase)`,
+          };
+          token.shown = true;
+          showScanCard(tagged, false);
+          setPendingLocalSync((n) => n + 1);
+          showToast(`[QR Offline สำรองลงคอม] ${tagged.full_name || code} (จะซิงค์ขึ้น Supabase อัตโนมัติ)`, 'warning', 4500);
+          return tagged;
+        } catch (localErr) {
+          showToast('สแกน QR ไม่สำเร็จทั้ง Cloud และ Local: ' + localErr.message, 'error');
+          return null;
+        }
+      }
       showToast('สแกน QR ไม่สำเร็จ: ' + err.message, 'error');
       return null;
     }
@@ -472,6 +632,10 @@ export default function App() {
             realtimeStatus={realtimeStatus}
             isAdmin={Boolean(adminUser)}
             qrCamRunning={qrCamRunning}
+            backendMode={backendMode}
+            pendingLocalSync={pendingLocalSync}
+            usbConnected={usbConnected}
+            onToggleUsbEsp32={handleToggleUsbEsp32}
             kioskOptions={kioskOptions}
             isFullscreen={isFullscreen}
             onToggleFullscreen={handleToggleFullscreen}

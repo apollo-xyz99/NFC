@@ -12,8 +12,13 @@
 // Velxio / Wokwi: ใช้ "Wokwi-GUEST" รหัสผ่านว่าง   |   บอร์ดจริง: ใส่ชื่อและรหัส WiFi ของคุณ
 const char* WIFI_SSID = "Wokwi-GUEST";
 const char* WIFI_PASS = "";
-const char* SB_URL    = "https://fruuxilgwnoamuulvxwm.supabase.co";
-const char* SB_KEY    = "sb_publishable_tdn9wcZGuSquA9zjYOjGzQ_8SMRkmTY";   // sb_publishable_...
+const char* SB_URL       = "https://fruuxilgwnoamuulvxwm.supabase.co";
+const char* SB_KEY       = "sb_publishable_tdn9wcZGuSquA9zjYOjGzQ_8SMRkmTY";   // sb_publishable_...
+
+// แผน 2 & สำรองอัตโนมัติ (Local PC SQLite Server บนคอมโรงเรียน)
+// ใส่ IP เครื่องคอมที่รัน `npm run local` (พอร์ต 3001) เช่น "http://192.168.1.100:3001" หรือปล่อยว่าง "" ถ้ายังไม่ใช้
+const char* LOCAL_PC_URL = "";
+const bool  USE_LOCAL_ONLY = false; // เปลี่ยนเป็น true หากต้องการใช้แผน 2 (ยิงเข้าคอมตรงอย่างเดียวไม่ง้อ Supabase)
 
 PN532_I2C pn532i2c(Wire);
 NfcAdapter nfc(pn532i2c);
@@ -128,9 +133,29 @@ String parseResponse(const String& body) {
   return body;
 }
 
+bool postScanLocalPc(const String& uid, bool queueForCloud, int& outCode, String& outBody) {
+  outCode = -1;
+  outBody = "";
+  if (strlen(LOCAL_PC_URL) == 0) return false;
+  WiFiClient client;
+  HTTPClient http;
+  http.begin(client, String(LOCAL_PC_URL) + "/rest/v1/rpc/record_scan");
+  http.addHeader("Content-Type", "application/json");
+  if (queueForCloud) http.addHeader("x-queue-sync", "1");
+  http.setTimeout(5000);
+  String payload = "{\"p_uid\":\"" + uid + "\"}";
+  outCode = http.POST(payload);
+  outBody = http.getString();
+  http.end();
+  return outCode == 200;
+}
+
 bool postScanHttp(const String& uid, int& outCode, String& outBody) {
   outCode = -1;
   outBody = "";
+  if (USE_LOCAL_ONLY) {
+    return postScanLocalPc(uid, false, outCode, outBody);
+  }
   for (int attempt = 1; attempt <= 2; attempt++) {
     WiFiClientSecure client;
     client.setInsecure(); // ข้าม SSL cert check สำหรับทดสอบ
@@ -148,6 +173,14 @@ bool postScanHttp(const String& uid, int& outCode, String& outBody) {
 
     if (outCode > 0) return true;
     if (attempt < 2) delay(1000);
+  }
+  // Hybrid Fallback: เน็ตออกข้างนอกล่ม ➔ ลองส่งเข้า Local PC Server ในวง LAN แทน (พร้อมสั่งรอซิงค์ขึ้น Supabase)
+  if (strlen(LOCAL_PC_URL) > 0) {
+    Serial.println("⚠ Supabase ไม่ตอบสนอง ➔ กำลังส่งสำรองเข้า Local PC SQLite ทางวง LAN...");
+    if (postScanLocalPc(uid, true, outCode, outBody)) {
+      Serial.println("✔ บันทึกลง Local PC Server สำเร็จ (คอมจะซิงค์ขึ้น Supabase อัตโนมัติ)");
+      return true;
+    }
   }
   return false;
 }
