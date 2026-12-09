@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import {
   Cpu, Radio, RotateCw, Code2, Shuffle, RotateCcw, Plus, Minus, RefreshCw,
   CreditCard, Terminal, Trash2, Clock, Sparkles, CheckCircle2, AlertTriangle, Tag,
+  Power, Wifi, WifiOff, HardDrive, Download,
 } from 'lucide-react';
 import { getSbConfig } from '../lib/supabase';
 import StudentPicker from '../components/StudentPicker';
@@ -372,14 +373,239 @@ function NfcWaveRings({ active, color }) {
   );
 }
 
+function PowerSupply3D({ powerOn, onTogglePower, showPins }) {
+  const pulseRef = useRef();
+  const { curve, cableGeo } = useMemo(() => {
+    const c = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(-5.05, 0.34, 0.55),
+      new THREE.Vector3(-4.72, 0.22, 0.42),
+      new THREE.Vector3(-4.48, 0.42, 0.16),
+      new THREE.Vector3(-4.22, 0.72, 0.03),
+      new THREE.Vector3(-3.92, 0.78, 0),
+    ]);
+    return { curve: c, cableGeo: new THREE.TubeGeometry(c, 40, 0.048, 12, false) };
+  }, []);
+
+  useEffect(() => () => cableGeo.dispose(), [cableGeo]);
+
+  useFrame(({ clock }) => {
+    if (pulseRef.current && powerOn) {
+      const t = (clock.getElapsedTime() * 0.7) % 1;
+      pulseRef.current.position.copy(curve.getPointAt(t));
+    }
+  });
+
+  const labelTex = useMemo(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 256;
+    canvas.height = 128;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#1e293b';
+    ctx.fillRect(0, 0, 256, 128);
+    ctx.fillStyle = '#0f766e';
+    ctx.fillRect(0, 0, 256, 30);
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = 'bold 16px sans-serif';
+    ctx.fillText('5V 2A DC POWER BANK', 18, 21);
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = 'bold 18px monospace';
+    ctx.fillText('USB OUT • 5.0V', 18, 68);
+    ctx.fillStyle = '#cbd5e1';
+    ctx.font = '14px sans-serif';
+    ctx.fillText('คลิกสวิตช์เปิด/ปิดไฟ', 18, 102);
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }, []);
+
+  useEffect(() => () => labelTex.dispose(), [labelTex]);
+
+  return (
+    <group>
+      {/* 5V Power Supply / Power Bank Unit */}
+      <group position={[-5.65, 0, 0.62]}>
+        {/* Main Matte Enclosure */}
+        <mesh position={[0, 0.28, 0]} castShadow receiveShadow>
+          <boxGeometry args={[1.25, 0.56, 1.55]} />
+          <meshStandardMaterial color="#1e293b" roughness={0.42} metalness={0.18} />
+        </mesh>
+        {/* Top Printed Spec Label */}
+        <mesh position={[0, 0.564, 0.14]} rotation={[-Math.PI / 2, 0, 0]}>
+          <planeGeometry args={[1.05, 0.65]} />
+          <meshStandardMaterial map={labelTex} roughness={0.35} />
+        </mesh>
+        {/* Metallic USB-A Output Port Facing Right */}
+        <mesh position={[0.63, 0.34, -0.07]}>
+          <boxGeometry args={[0.08, 0.16, 0.32]} />
+          <meshStandardMaterial color="#cbd5e1" metalness={0.8} roughness={0.25} />
+        </mesh>
+        {/* USB-A Plug Boot */}
+        <mesh position={[0.74, 0.34, -0.07]} castShadow>
+          <boxGeometry args={[0.24, 0.19, 0.30]} />
+          <meshStandardMaterial color="#0f172a" roughness={0.5} />
+        </mesh>
+        {/* 5V Power Status LED */}
+        <GlowingLed
+          position={[0.38, 0.58, -0.52]}
+          color="#22c55e"
+          active={powerOn}
+          intensity={3.6}
+          lightPower={0.7}
+        />
+        {/* Clickable Physical Rocker Power Switch (ON/OFF) */}
+        <group
+          position={[-0.22, 0.57, -0.48]}
+          onClick={(e) => {
+            e.stopPropagation();
+            onTogglePower();
+          }}
+          onPointerOver={() => { document.body.style.cursor = 'pointer'; }}
+          onPointerOut={() => { document.body.style.cursor = 'auto'; }}
+        >
+          {/* Switch bezel */}
+          <mesh>
+            <boxGeometry args={[0.42, 0.06, 0.28]} />
+            <meshStandardMaterial color="#0f172a" roughness={0.5} />
+          </mesh>
+          {/* Tilted rocker cap */}
+          <mesh position={[0, 0.06, 0]} rotation={[0, 0, powerOn ? -0.18 : 0.18]}>
+            <boxGeometry args={[0.34, 0.09, 0.21]} />
+            <meshStandardMaterial
+              color={powerOn ? '#10b981' : '#ef4444'}
+              emissive={powerOn ? '#10b981' : '#ef4444'}
+              emissiveIntensity={0.45}
+              roughness={0.3}
+            />
+          </mesh>
+          {showPins && (
+            <Html position={[0, 0.26, 0]} center distanceFactor={9} pointerEvents="none">
+              <span className={`px-1.5 py-0.5 rounded-md font-mono text-[9px] font-bold shadow-xs border whitespace-nowrap ${
+                powerOn
+                  ? 'bg-emerald-600 text-white border-emerald-400'
+                  : 'bg-rose-600 text-white border-rose-400'
+              }`}>
+                5V {powerOn ? 'ON' : 'OFF'}
+              </span>
+            </Html>
+          )}
+        </group>
+      </group>
+
+      {/* Curved USB Power Cable to ESP32 Micro-USB Port */}
+      <mesh geometry={cableGeo} castShadow>
+        <meshStandardMaterial
+          color="#18181b"
+          roughness={0.45}
+          metalness={0.12}
+          emissive={powerOn ? '#f97316' : '#000000'}
+          emissiveIntensity={powerOn ? 0.12 : 0}
+        />
+      </mesh>
+      {/* Micro-USB Plug Housing Inserted into ESP32 Port (-3.90, 0.78, 0) */}
+      <mesh position={[-4.03, 0.78, 0]} castShadow>
+        <boxGeometry args={[0.30, 0.16, 0.34]} />
+        <meshStandardMaterial color="#0f172a" roughness={0.45} />
+      </mesh>
+      {/* Subtle 5V power flow dot */}
+      {powerOn && (
+        <mesh ref={pulseRef}>
+          <sphereGeometry args={[0.065, 12, 12]} />
+          <meshStandardMaterial color="#fef08a" emissive="#f97316" emissiveIntensity={2.6} toneMapped={false} />
+        </mesh>
+      )}
+    </group>
+  );
+}
+
+function Esp32TactileButtons({ powerOn, bootMode, onPressEn, onPressBoot, showPins }) {
+  const [pressed, setPressed] = useState(null); // 'en' | 'boot' | null
+
+  const trigger = (kind, fn) => {
+    setPressed(kind);
+    fn();
+    setTimeout(() => setPressed(null), 220);
+  };
+
+  return (
+    <group>
+      {/* Physical EN (Reset) Tactile Button at exact CAD coordinate [-3.64, 0.835, -0.50] */}
+      <group
+        position={[-3.64, pressed === 'en' ? 0.81 : 0.84, -0.50]}
+        onClick={(e) => {
+          e.stopPropagation();
+          trigger('en', onPressEn);
+        }}
+        onPointerOver={() => { document.body.style.cursor = 'pointer'; }}
+        onPointerOut={() => { document.body.style.cursor = 'auto'; }}
+      >
+        <mesh>
+          <cylinderGeometry args={[0.085, 0.085, 0.08, 16]} />
+          <meshStandardMaterial
+            color={pressed === 'en' ? '#f59e0b' : '#475569'}
+            emissive="#f59e0b"
+            emissiveIntensity={pressed === 'en' ? 0.9 : 0.12}
+            roughness={0.35}
+          />
+        </mesh>
+        {showPins && (
+          <Html position={[0, 0.22, -0.14]} center distanceFactor={9} pointerEvents="none">
+            <span className="px-1.5 py-0.5 rounded-md bg-amber-600/95 text-white font-mono text-[8px] font-bold shadow-xs border border-amber-300/60 whitespace-nowrap">
+              EN (Reset)
+            </span>
+          </Html>
+        )}
+      </group>
+
+      {/* Physical BOOT (IO0) Tactile Button at exact CAD coordinate [-3.64, 0.835, +0.50] */}
+      <group
+        position={[-3.64, pressed === 'boot' ? 0.81 : 0.84, 0.50]}
+        onClick={(e) => {
+          e.stopPropagation();
+          trigger('boot', onPressBoot);
+        }}
+        onPointerOver={() => { document.body.style.cursor = 'pointer'; }}
+        onPointerOut={() => { document.body.style.cursor = 'auto'; }}
+      >
+        <mesh>
+          <cylinderGeometry args={[0.085, 0.085, 0.08, 16]} />
+          <meshStandardMaterial
+            color={bootMode && powerOn ? '#a855f7' : pressed === 'boot' ? '#818cf8' : '#475569'}
+            emissive="#a855f7"
+            emissiveIntensity={bootMode && powerOn ? 1.2 : pressed === 'boot' ? 0.8 : 0.12}
+            roughness={0.35}
+          />
+        </mesh>
+        {showPins && (
+          <Html position={[0, 0.22, 0.14]} center distanceFactor={9} pointerEvents="none">
+            <span className={`px-1.5 py-0.5 rounded-md font-mono text-[8px] font-bold shadow-xs border whitespace-nowrap ${
+              bootMode && powerOn
+                ? 'bg-purple-600 text-white border-purple-300'
+                : 'bg-indigo-600/95 text-white border-indigo-300/60'
+            }`}>
+              BOOT (IO0)
+            </span>
+          </Html>
+        )}
+      </group>
+    </group>
+  );
+}
+
 function HardwareScene({
   darkMode,
   highlightedWire,
   isTapping,
   ledStatusColor,
+  powerOn,
+  wifiOnline,
+  bootMode,
+  offlineCount,
   student,
   uid,
   onTap,
+  onTogglePower,
+  onPressEn,
+  onPressBoot,
   controlsRef,
   autoRotate,
   showPins,
@@ -406,18 +632,30 @@ function HardwareScene({
       <gridHelper args={[20, 28, gridMain, gridSub]} position={[0, 0.001, 0]} />
       <ContactShadows position={[0, 0.005, 0]} opacity={darkMode ? 0.45 : 0.28} scale={14} blur={2.1} far={4} />
 
+      {/* 3D 5V USB Power Supply + Cable Plugged into ESP32 */}
+      <PowerSupply3D powerOn={powerOn} onTogglePower={onTogglePower} showPins={showPins} />
+
       {/* Real PBR CAD Model 1: ESP32-WROOM-32 DevKitC (38-pin) */}
       <Suspense fallback={null}>
         <CadModel url="/models/esp32.glb?v=2" position={[-2.2, 0, 0]} normalizeLength={3.4} />
       </Suspense>
 
+      {/* Interactive Physical EN (Reset) & BOOT (IO0) Tactile Buttons on ESP32 */}
+      <Esp32TactileButtons
+        powerOn={powerOn}
+        bootMode={bootMode}
+        onPressEn={onPressEn}
+        onPressBoot={onPressBoot}
+        showPins={showPins}
+      />
+
       {/* ESP32 Physical SMD LEDs (Exact positions from mat 20 & mat 24) */}
-      <GlowingLed position={[-2.944, 0.76, -0.487]} color="#ef4444" active intensity={3.8} lightPower={0.75} />
+      <GlowingLed position={[-2.944, 0.76, -0.487]} color="#ef4444" active={powerOn} intensity={3.8} lightPower={0.75} />
       <GlowingLed
         position={[-2.944, 0.76, -0.318]}
-        color="#38bdf8"
-        active
-        pulse={!isTapping}
+        color={bootMode ? '#a855f7' : !wifiOnline ? '#f59e0b' : '#38bdf8'}
+        active={powerOn}
+        pulse={powerOn && (!isTapping || !wifiOnline || bootMode)}
         intensity={isTapping ? 5.2 : 3.2}
         lightPower={isTapping ? 1.6 : 0.75}
       />
@@ -451,18 +689,18 @@ function HardwareScene({
                 itemSize={3}
               />
             </bufferGeometry>
-            <lineBasicMaterial color="#fde68a" opacity={0.8} transparent />
+            <lineBasicMaterial color="#fde68a" opacity={powerOn ? 0.8 : 0.35} transparent />
           </lineLoop>
         ))}
       </group>
 
       {/* PN532 LEDs: Steady Red PWR + Bright Status/READ LED */}
-      <GlowingLed position={[1.68, 0.59, -0.96]} color="#ef4444" active intensity={3.6} lightPower={0.65} />
+      <GlowingLed position={[1.68, 0.59, -0.96]} color="#ef4444" active={powerOn} intensity={3.6} lightPower={0.65} />
       <GlowingLed
         position={[1.68, 0.59, -0.68]}
         color={ledStatusColor === '#475569' ? '#14b8a6' : ledStatusColor}
-        active={isTapping || ledStatusColor !== '#475569'}
-        pulse={isTapping}
+        active={powerOn && !bootMode && (isTapping || ledStatusColor !== '#475569')}
+        pulse={powerOn && isTapping}
         intensity={4.5}
         lightPower={1.5}
       />
@@ -474,20 +712,30 @@ function HardwareScene({
           wire={w}
           highlighted={highlightedWire === w.id}
           anyHighlighted={Boolean(highlightedWire)}
-          pulsing={isTapping && (w.id === 'sda' || w.id === 'scl')}
+          pulsing={powerOn && !bootMode && isTapping && (w.id === 'sda' || w.id === 'scl')}
           showPins={showPins}
         />
       ))}
 
       {/* 3D Animated NFC Student Card */}
       <NfcStudentCard3D student={student} uid={uid} isTapping={isTapping} onTap={onTap} />
-      <NfcWaveRings active={isTapping} color={ledStatusColor === '#475569' ? '#14b8a6' : ledStatusColor} />
+      <NfcWaveRings active={powerOn && !bootMode && isTapping} color={ledStatusColor === '#475569' ? '#14b8a6' : ledStatusColor} />
 
       {/* Minimal Floating 3D Callouts Positioned Outside the Boards */}
       <Html position={[-2.2, 0.85, -1.65]} center distanceFactor={10} pointerEvents="none">
         <div className="px-2.5 py-1 rounded-xl bg-white/95 dark:bg-slate-900/95 border border-slate-200 dark:border-slate-700 shadow-md text-[10px] whitespace-nowrap select-none">
           <div className="font-bold text-slate-900 dark:text-white">ESP32-WROOM-32</div>
-          <div className="text-[9px] text-emerald-600 dark:text-emerald-400 font-mono">WiFi • IP 192.168.1.105</div>
+          {!powerOn ? (
+            <div className="text-[9px] text-rose-600 dark:text-rose-400 font-mono font-bold">⚡ NO POWER (5V OFF)</div>
+          ) : bootMode ? (
+            <div className="text-[9px] text-purple-600 dark:text-purple-400 font-mono font-bold">⬇ BOOTLOADER (กด EN เพื่อรีบูต)</div>
+          ) : !wifiOnline ? (
+            <div className="text-[9px] text-amber-600 dark:text-amber-400 font-mono font-bold">
+              ⚠ WiFi หลุด • LittleFS ({offlineCount} คิว)
+            </div>
+          ) : (
+            <div className="text-[9px] text-emerald-600 dark:text-emerald-400 font-mono">WiFi • IP 192.168.1.105</div>
+          )}
         </div>
       </Html>
 
@@ -501,13 +749,13 @@ function HardwareScene({
       <OrbitControls
         ref={controlsRef}
         makeDefault
-        target={[0.1, 0.45, 0]}
+        target={[-0.6, 0.45, 0]}
         enableDamping
         dampingFactor={0.08}
         autoRotate={autoRotate}
         autoRotateSpeed={1.2}
         minDistance={3.8}
-        maxDistance={15}
+        maxDistance={17}
         maxPolarAngle={Math.PI / 2 - 0.04}
       />
     </>
@@ -533,15 +781,24 @@ export default function Esp32Lab3D({
   const [ledColor, setLedColor] = useState('#475569');
   const [autoRotate, setAutoRotate] = useState(false);
   const [showPins, setShowPins] = useState(true);
+  const [powerOn, setPowerOn] = useState(true);
+  const [wifiOnline, setWifiOnline] = useState(true);
+  const [bootMode, setBootMode] = useState(false);
+  const [offlineQueue, setOfflineQueue] = useState([]);
+  const [syncingQueue, setSyncingQueue] = useState(false);
   const [lastScanResult, setLastScanResult] = useState(null);
   const [logs, setLogs] = useState([
+    '⚡ [5V POWER ON] แหล่งจ่ายไฟ 5V 2A พร้อมทำงาน',
     'rst:0x1 (POWERON_RESET), boot:0x13 (SPI_FAST_FLASH_BOOT)',
+    'LittleFS mounted (/offline_queue.jsonl: 0 pending)',
     'Found chip PN532 | Firmware ver. 1.6 (I2C: SDA=GPIO21, SCL=GPIO22)',
     '✔ WiFi เชื่อมต่อแล้ว IP: 192.168.1.105 (3D Hardware Lab)',
     'ทดสอบ Supabase: HTTP 200 • พร้อมสแกนบัตร NFC',
   ]);
   const controlsRef = useRef();
   const logBoxRef = useRef();
+  const offlineQueueRef = useRef(offlineQueue);
+  useEffect(() => { offlineQueueRef.current = offlineQueue; }, [offlineQueue]);
 
   // Auto-select first paired student for effortless 1-click testing
   useEffect(() => {
@@ -563,24 +820,124 @@ export default function Esp32Lab3D({
     [students, selectedUid]
   );
 
-  const appendLog = (line) => setLogs((prev) => [...prev.slice(-60), line]);
+  const appendLog = (line) => setLogs((prev) => [...prev.slice(-80), line]);
 
-  const handleResetBoard = () => {
+  const flushOfflineQueue = async () => {
+    const items = [...offlineQueueRef.current];
+    if (!items.length || syncingQueue) return;
+    setSyncingQueue(true);
+    appendLog(`🔄 [LittleFS] พบข้อมูลค้างซิงค์ ${items.length} รายการ — กำลังส่งขึ้น Supabase...`);
+    let okCount = 0;
+    const remaining = [];
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i];
+      appendLog(`  ➔ [${i + 1}/${items.length}] Sync UID ${item.uid} (สแกนตอน ${item.time})...`);
+      const res = await onRunScan(item.uid);
+      if (res) {
+        okCount++;
+        setLastScanResult(res);
+        appendLog(`  ✔ HTTP 200 -> [${res.status}] ${res.full_name || item.uid}`);
+      } else {
+        remaining.push(item);
+        appendLog(`  ✘ ซิงค์ไม่สำเร็จ เก็บไว้ในคิวต่อ`);
+      }
+    }
+    setOfflineQueue(remaining);
+    setSyncingQueue(false);
+    if (okCount > 0) {
+      showToast(`ซิงค์ข้อมูลจาก LittleFS ขึ้น Supabase สำเร็จ ${okCount}/${items.length} รายการ!`, 'success');
+    }
+  };
+
+  const runBootSequence = (resetReason = 'POWERON_RESET', isWifiUp = wifiOnline) => {
+    setBootMode(false);
     setLedColor('#38bdf8');
     setLogs([
-      'rst:0x1 (POWERON_RESET), boot:0x13 (SPI_FAST_FLASH_BOOT)',
-      'Found chip PN532 | Firmware ver. 1.6',
+      `rst:0x1 (${resetReason}), boot:0x13 (SPI_FAST_FLASH_BOOT)`,
+      `LittleFS mounted (/offline_queue.jsonl: ${offlineQueueRef.current.length} pending)`,
+      'Found chip PN532 | Firmware ver. 1.6 (I2C: SDA=GPIO21, SCL=GPIO22)',
       'เชื่อมต่อ WiFi.....',
     ]);
     setTimeout(() => {
-      setLogs((prev) => [
-        ...prev,
-        '✔ WiFi เชื่อมต่อแล้ว IP: 192.168.1.105 (3D Hardware Lab)',
-        'ทดสอบ Supabase: HTTP 200',
-        '✔ เชื่อมต่อ Supabase ได้ และคีย์ถูกต้อง — พร้อมสแกนบัตร NFC',
-      ]);
+      if (isWifiUp) {
+        setLogs((prev) => [
+          ...prev,
+          '✔ WiFi เชื่อมต่อแล้ว IP: 192.168.1.105 (3D Hardware Lab)',
+          'ทดสอบ Supabase: HTTP 200 • พร้อมสแกนบัตร NFC',
+        ]);
+        setLedColor('#475569');
+        if (offlineQueueRef.current.length > 0) flushOfflineQueue();
+      } else {
+        setLogs((prev) => [
+          ...prev,
+          '⚠ WiFi เชื่อมต่อไม่สำเร็จ (Offline Mode) — สแกนได้และจะเก็บลง LittleFS อัตโนมัติ',
+        ]);
+        setLedColor('#f59e0b');
+      }
+    }, 450);
+  };
+
+  const handleTogglePower = () => {
+    if (powerOn) {
+      setPowerOn(false);
+      setBootMode(false);
+      setIsTapping(false);
       setLedColor('#475569');
-    }, 350);
+      appendLog('⚡ [POWER OFF] ตัดแหล่งจ่ายไฟ 5V — บอร์ด ESP32 และ PN532 ปิดการทำงาน');
+      showToast('ปิดแหล่งจ่ายไฟ 5V แล้ว (LED ทุกดวงดับ)', 'info', 2500);
+    } else {
+      setPowerOn(true);
+      showToast('เปิดแหล่งจ่ายไฟ 5V แล้ว — ESP32 กำลังบูต...', 'success', 2500);
+      runBootSequence('POWERON_RESET', wifiOnline);
+    }
+  };
+
+  const handleResetBoard = () => {
+    if (!powerOn) {
+      showToast('ไม่สามารถกด EN (Reset) ได้ — กรุณาเปิดแหล่งจ่ายไฟ 5V ก่อน', 'warning');
+      return;
+    }
+    showToast('กดปุ่ม EN (Reset) — รีบูต ESP32 แล้ว', 'info', 2200);
+    runBootSequence('EXT_RESET', wifiOnline);
+  };
+
+  const handlePressBoot = () => {
+    if (!powerOn) {
+      showToast('ไม่สามารถเข้าโหมด BOOT ได้ — กรุณาเปิดแหล่งจ่ายไฟ 5V ก่อน', 'warning');
+      return;
+    }
+    if (!bootMode) {
+      setBootMode(true);
+      setLedColor('#a855f7');
+      appendLog('----------------------------------------');
+      appendLog('rst:0x1 (POWERON_RESET), boot:0x3 (DOWNLOAD_BOOT(UART0/UART1))');
+      appendLog('waiting for download — หยุดสแกน NFC ชั่วคราว (กดปุ่ม EN เพื่อรีบูตกลับโหมดปกติ)');
+      showToast('เข้าสู่โหมด BOOT (Flash Mode) — กดปุ่ม EN (Reset) เพื่อกลับโหมดปกติ', 'warning', 3500);
+    } else {
+      showToast('ออกจากโหมด BOOT — กำลังรีบูต ESP32...', 'info', 2200);
+      runBootSequence('SW_CPU_RESET', wifiOnline);
+    }
+  };
+
+  const handleToggleWifi = () => {
+    const next = !wifiOnline;
+    setWifiOnline(next);
+    if (!powerOn) {
+      appendLog(next ? '📶 ตั้งค่า WiFi จำลอง: ปกติ (รอเปิดไฟ 5V)' : '📵 ตั้งค่า WiFi จำลอง: ตัดสัญญาณ (รอเปิดไฟ 5V)');
+      return;
+    }
+    if (!next) {
+      appendLog('----------------------------------------');
+      appendLog('⚠ [WiFi LOST] สัญญาณ WiFi ขาดหาย! สลับเข้าสู่โหมด LittleFS Offline Queue');
+      showToast('จำลอง Wi-Fi หลุด — แตะบัตรได้เลย ระบบจะเก็บลง LittleFS รอซิงค์!', 'warning', 3500);
+    } else {
+      appendLog('----------------------------------------');
+      appendLog('✔ [WiFi RESTORED] เชื่อมต่อ WiFi สำเร็จ IP: 192.168.1.105');
+      showToast('Wi-Fi กลับมาปกติแล้ว!', 'success', 2500);
+      if (!bootMode && offlineQueueRef.current.length > 0) {
+        setTimeout(() => flushOfflineQueue(), 350);
+      }
+    }
   };
 
   const handleRandomCard = () => {
@@ -591,6 +948,14 @@ export default function Esp32Lab3D({
   };
 
   const handleTapCard = async () => {
+    if (!powerOn) {
+      appendLog('⚡ ไม่ตอบสนอง: แหล่งจ่ายไฟ 5V ปิดอยู่');
+      return showToast('บอร์ดไม่มีไฟเลี้ยง! กรุณาเปิดสวิตช์ 5V Power Supply ก่อน', 'warning');
+    }
+    if (bootMode) {
+      appendLog('⬇ ไม่ตอบสนอง: ESP32 อยู่ในโหมด DOWNLOAD_BOOT (กด EN เพื่อรีบูต)');
+      return showToast('ESP32 อยู่ในโหมด BOOT (Flash) — กดปุ่ม EN (Reset) เพื่อกลับโหมดสแกน', 'warning');
+    }
     const uid = selectedUid.trim().toUpperCase();
     if (!uid) {
       return showToast('กรุณาเลือกนักเรียนหรือพิมพ์รหัส UID บัตร NFC ก่อนแตะ', 'warning');
@@ -598,9 +963,29 @@ export default function Esp32Lab3D({
     if (isTapping) return;
 
     setIsTapping(true);
-    setLedColor('#14b8a6');
+    setLedColor(wifiOnline ? '#14b8a6' : '#f59e0b');
     appendLog('----------------------------------------');
     appendLog(`UID: ${uid}`);
+
+    // Wi-Fi Offline Simulation: store in LittleFS queue instead of hitting Supabase!
+    if (!wifiOnline) {
+      const timeStr = new Date().toLocaleTimeString('th-TH', { hour12: false });
+      const stu = students.find((s) => (s.card_uid || '').toUpperCase() === uid);
+      const entry = { id: Date.now() + Math.random(), uid, time: timeStr, name: stu?.full_name || 'บัตรไม่ระบุชื่อ' };
+      setOfflineQueue((prev) => [...prev, entry]);
+      appendLog('I2C SDA/SCL ➔ ESP32 (WiFi OFFLINE!)');
+      appendLog(`💾 [LittleFS] เขียนลง /offline_queue.jsonl: {"uid":"${uid}","at":"${timeStr}"}`);
+      setLastScanResult({
+        status: 'offline_queued',
+        full_name: stu?.full_name || uid,
+        message: `Wi-Fi หลุด — เก็บลง LittleFS รอซิงค์อัตโนมัติ (${offlineQueueRef.current.length + 1} รายการ)`,
+      });
+      showToast(`Wi-Fi หลุด: บันทึก ${stu?.full_name || uid} ลง LittleFS รอซิงค์แล้ว`, 'warning', 3200);
+      setTimeout(() => setIsTapping(false), 700);
+      setTimeout(() => setLedColor('#f59e0b'), 1800);
+      return;
+    }
+
     appendLog('I2C SDA/SCL ➔ ESP32 ➔ POST /rest/v1/rpc/record_scan');
 
     const data = await onRunScan(uid);
@@ -627,8 +1012,8 @@ export default function Esp32Lab3D({
 
   const handleResetView = () => {
     if (!controlsRef.current) return;
-    controlsRef.current.object.position.set(5.4, 5.2, 6.8);
-    controlsRef.current.target.set(0.1, 0.45, 0);
+    controlsRef.current.object.position.set(4.8, 5.4, 7.6);
+    controlsRef.current.target.set(-0.6, 0.45, 0);
     controlsRef.current.update();
   };
 
@@ -682,14 +1067,50 @@ const char* SB_KEY    = "${key}";`;
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={handleTogglePower}
+              className={`px-3 py-2 rounded-xl text-xs font-bold border transition flex items-center gap-1.5 cursor-pointer ${
+                powerOn
+                  ? 'bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800 hover:bg-emerald-100'
+                  : 'bg-rose-600 text-white border-rose-600 hover:bg-rose-700'
+              }`}
+            >
+              <Power className="w-3.5 h-3.5" />
+              ไฟ 5V: {powerOn ? 'ON' : 'OFF'}
+            </button>
+            <button
+              type="button"
+              onClick={handleToggleWifi}
+              className={`px-3 py-2 rounded-xl text-xs font-bold border transition flex items-center gap-1.5 cursor-pointer ${
+                wifiOnline
+                  ? 'bg-sky-50 dark:bg-sky-950 text-sky-700 dark:text-sky-300 border-sky-200 dark:border-sky-800 hover:bg-sky-100'
+                  : 'bg-amber-500 text-white border-amber-500 hover:bg-amber-600'
+              }`}
+            >
+              {wifiOnline ? <Wifi className="w-3.5 h-3.5" /> : <WifiOff className="w-3.5 h-3.5" />}
+              {wifiOnline ? 'Wi-Fi ปกติ' : 'จำลอง Wi-Fi หลุด'}
+            </button>
             <button
               type="button"
               onClick={handleResetBoard}
               className="px-3 py-2 rounded-xl text-xs font-semibold bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 transition flex items-center gap-1.5 cursor-pointer"
             >
               <RotateCw className="w-3.5 h-3.5 text-amber-500" />
-              Reset (EN)
+              EN (Reset)
+            </button>
+            <button
+              type="button"
+              onClick={handlePressBoot}
+              className={`px-3 py-2 rounded-xl text-xs font-semibold border transition flex items-center gap-1.5 cursor-pointer ${
+                bootMode && powerOn
+                  ? 'bg-purple-600 text-white border-purple-600'
+                  : 'bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700'
+              }`}
+            >
+              <Download className="w-3.5 h-3.5" />
+              BOOT {bootMode && powerOn ? '(ON)' : ''}
             </button>
             <button
               type="button"
@@ -707,15 +1128,22 @@ const char* SB_KEY    = "${key}";`;
           {/* Left: 3D Interactive CAD Viewport + Wiring Legend */}
           <div className="xl:col-span-7 p-4 sm:p-5 border-b xl:border-b-0 xl:border-r border-slate-200 dark:border-slate-800 space-y-4 bg-slate-50/40 dark:bg-slate-950/40">
             <div className="relative w-full h-[360px] sm:h-[420px] rounded-2xl overflow-hidden border border-slate-200 dark:border-slate-800 shadow-inner">
-              <Canvas shadows camera={{ position: [5.4, 5.2, 6.8], fov: 36 }}>
+              <Canvas shadows camera={{ position: [4.8, 5.4, 7.6], fov: 36 }}>
                 <HardwareScene
                   darkMode={darkMode}
                   highlightedWire={highlightedWire}
                   isTapping={isTapping}
                   ledStatusColor={ledColor}
+                  powerOn={powerOn}
+                  wifiOnline={wifiOnline}
+                  bootMode={bootMode}
+                  offlineCount={offlineQueue.length}
                   student={activeStudent}
                   uid={selectedUid}
                   onTap={handleTapCard}
+                  onTogglePower={handleTogglePower}
+                  onPressEn={handleResetBoard}
+                  onPressBoot={handlePressBoot}
                   controlsRef={controlsRef}
                   autoRotate={autoRotate}
                   showPins={showPins}
@@ -726,11 +1154,17 @@ const char* SB_KEY    = "${key}";`;
               <div className="pointer-events-none absolute top-3 left-3 px-3 py-1.5 rounded-xl bg-white/90 dark:bg-slate-900/90 backdrop-blur-xs border border-slate-200 dark:border-slate-700 shadow-xs text-[11px] flex items-center gap-2">
                 <Sparkles className="w-3.5 h-3.5 text-teal-600" />
                 <span className="font-semibold text-slate-700 dark:text-slate-200">
-                  {highlightedWire
+                  {!powerOn
+                    ? '⚡ แหล่งจ่ายไฟ 5V ปิดอยู่ — คลิกสวิตช์บน Power Bank เพื่อเปิด'
+                    : bootMode
+                    ? '⬇ โหมด BOOTLOADER (IO0) — คลิกปุ่ม EN บนบอร์ดเพื่อรีบูต'
+                    : !wifiOnline
+                    ? `⚠ Wi-Fi หลุด — แตะบัตรจะเก็บลง LittleFS (${offlineQueue.length} รายการรอซิงค์)`
+                    : highlightedWire
                     ? WIRES.find((w) => w.id === highlightedWire)?.role
                     : isTapping
                     ? 'กำลังส่งสัญญาณ I2C (SDA/SCL)...'
-                    : 'คลิกที่บัตร 3D หรือปุ่มด้านขวาเพื่อแตะสแกน'}
+                    : 'คลิกสวิตช์ 5V, ปุ่ม EN/BOOT หรือบัตร 3D เพื่อทดสอบจริง'}
                 </span>
               </div>
 
@@ -886,6 +1320,53 @@ const char* SB_KEY    = "${key}";`;
                   </div>
                 )}
               </div>
+
+              {/* LittleFS Offline Queue Status Banner (shows when Wi-Fi is out or queue has pending scans) */}
+              {(!wifiOnline || offlineQueue.length > 0) && (
+                <div className="p-3.5 rounded-2xl bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-bold text-amber-800 dark:text-amber-300 flex items-center gap-1.5">
+                      <HardDrive className="w-4 h-4" />
+                      LittleFS Offline Queue ({offlineQueue.length} รายการรอซิงค์)
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      {wifiOnline && offlineQueue.length > 0 && (
+                        <button
+                          type="button"
+                          disabled={syncingQueue}
+                          onClick={flushOfflineQueue}
+                          className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[10px] cursor-pointer"
+                        >
+                          {syncingQueue ? 'กำลังซิงค์...' : 'ซิงค์ขึ้น Supabase'}
+                        </button>
+                      )}
+                      {offlineQueue.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setOfflineQueue([])}
+                          className="px-2 py-1 rounded-lg bg-white dark:bg-slate-900 text-rose-600 border border-rose-200 dark:border-rose-800 font-semibold text-[10px] cursor-pointer"
+                        >
+                          ล้างคิว
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  {offlineQueue.length === 0 ? (
+                    <p className="text-[11px] text-amber-700 dark:text-amber-300">
+                      Wi-Fi กำลังหลุด — ลองกดแตะบัตร NFC ข้อมูลจะถูกบันทึกไว้ในหน่วยความจำ LittleFS แล้วส่งขึ้น Supabase อัตโนมัติเมื่อเปิด Wi-Fi กลับคืน
+                    </p>
+                  ) : (
+                    <div className="space-y-1 max-h-24 overflow-y-auto custom-scroll">
+                      {offlineQueue.map((item, idx) => (
+                        <div key={item.id} className="px-2.5 py-1 rounded-lg bg-white/80 dark:bg-slate-900/70 flex items-center justify-between text-[11px]">
+                          <span className="font-semibold truncate">{idx + 1}. {item.name} (<span className="font-mono">{item.uid}</span>)</span>
+                          <span className="font-mono text-[10px] text-amber-700 dark:text-amber-400">{item.time}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
 
               {/* Step 2: Custom Date & Time Simulation */}
               <TimeSimControls

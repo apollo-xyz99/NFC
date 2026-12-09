@@ -217,6 +217,31 @@ export default function ReportsCenter({ students = [], holidays = [], showToast 
     [evaluatedRows, statusFilter]
   );
 
+  // Group rows cleanly by Department -> Class Level with natural Thai sorting
+  const groupedSections = useMemo(() => {
+    const map = new Map();
+    visibleRows.forEach((r) => {
+      const dept = (r.student.department || 'ไม่ระบุแผนกวิชา').trim();
+      const cls = (r.student.class_level || 'ไม่ระบุระดับชั้น').trim();
+      const key = `${dept}|||${cls}`;
+      if (!map.has(key)) map.set(key, { key, dept, cls, rows: [] });
+      map.get(key).rows.push(r);
+    });
+    return [...map.values()]
+      .sort(
+        (a, b) =>
+          a.dept.localeCompare(b.dept, 'th', { numeric: true }) ||
+          a.cls.localeCompare(b.cls, 'th', { numeric: true })
+      )
+      .map((g) => {
+        g.rows.sort((a, b) => String(a.student.student_code || '').localeCompare(String(b.student.student_code || ''), undefined, { numeric: true }));
+        const pass = g.rows.filter((x) => x.status === 'pass').length;
+        const risk = g.rows.filter((x) => x.status === 'risk').length;
+        const fail = g.rows.filter((x) => x.status === 'fail').length;
+        return { ...g, pass, risk, fail };
+      });
+  }, [visibleRows]);
+
   const summary = useMemo(() => {
     const total = evaluatedRows.length;
     const pass = evaluatedRows.filter((r) => r.status === 'pass').length;
@@ -233,18 +258,21 @@ export default function ReportsCenter({ students = [], holidays = [], showToast 
       ? `มาเรียน ≥ ${minDays} วัน จาก ${totalSchoolDays} วันเปิดเรียน`
       : `ขาดเรียนไม่เกิน ${maxAbsent} วัน จาก ${totalSchoolDays} วันเปิดเรียน`;
 
-  // Export 1: Summary Pass/Fail CSV
+  // Export 1: Summary Pass/Fail CSV (grouped with clear blank row between dept/class)
   const exportSummaryCSV = () => {
-    if (!visibleRows.length) return showToast('ไม่มีข้อมูลสำหรับส่งออก', 'warning');
+    if (!groupedSections.length) return showToast('ไม่มีข้อมูลสำหรับส่งออก', 'warning');
     let csv = '\uFEFFรหัสนักเรียน,ชื่อ-นามสกุล,ปีการศึกษา,ระดับชั้น,แผนกวิชา,วันเปิดเรียน,มาครบ(เข้า-ออก),สแกนเฉพาะเข้า,รวมวันมาเรียน,วันที่ขาดเรียน,ร้อยละ(%),เวลาเข้าเฉลี่ย,ผลการประเมิน,หมายเหตุ\n';
-    visibleRows.forEach((r) => {
-      const s = r.student;
-      const stLabel = r.status === 'pass' ? 'ผ่าน' : r.status === 'risk' ? 'ผ่าน(กลุ่มเสี่ยง)' : 'ไม่ผ่าน';
-      csv += [
-        s.student_code, s.full_name, s.academic_year || '', s.class_level || '', s.department || '',
-        totalSchoolDays, r.fullDays, r.inOnlyDays, r.presentDays, r.absentDays,
-        `${r.percent}%`, r.avgIn, stLabel, r.note,
-      ].map(csvCell).join(',') + '\n';
+    groupedSections.forEach((grp, idx) => {
+      if (idx > 0) csv += '\n';
+      grp.rows.forEach((r) => {
+        const s = r.student;
+        const stLabel = r.status === 'pass' ? 'ผ่าน' : r.status === 'risk' ? 'ผ่าน(กลุ่มเสี่ยง)' : 'ไม่ผ่าน';
+        csv += [
+          s.student_code, s.full_name, s.academic_year || '', s.class_level || '', s.department || '',
+          totalSchoolDays, r.fullDays, r.inOnlyDays, r.presentDays, r.absentDays,
+          `${r.percent}%`, r.avgIn, stLabel, r.note,
+        ].map(csvCell).join(',') + '\n';
+      });
     });
     downloadBlob(csv, `สรุปผ่านไม่ผ่าน_${fromDate}_ถึง_${toDate}.csv`, 'text/csv;charset=utf-8');
     showToast(`ส่งออกสรุปผลผ่าน/ไม่ผ่านเรียบร้อย (${visibleRows.length} คน)`, 'success');
@@ -271,27 +299,30 @@ export default function ReportsCenter({ students = [], holidays = [], showToast 
     showToast(`ส่งออกบันทึกเวลาเข้า-ออกเรียบร้อย (${rows.length} แถว)`, 'success');
   };
 
-  // Export 3: Teacher Attendance Matrix CSV (1 row/student × weekday columns)
+  // Export 3: Teacher Attendance Matrix CSV (grouped by dept/class with clear separator row)
   const exportMatrixCSV = () => {
-    if (!visibleRows.length || !weekdaysInRange.length) {
+    if (!groupedSections.length || !weekdaysInRange.length) {
       return showToast('ไม่มีวันเรียนหรือรายชื่อสำหรับสร้างตารางเช็คชื่อ', 'warning');
     }
     const dayHeaders = weekdaysInRange.map((d) => `"${d.slice(8, 10)}/${d.slice(5, 7)}"`).join(',');
     let csv = `\uFEFFรหัสนักเรียน,ชื่อ-นามสกุล,ระดับชั้น,แผนกวิชา,${dayHeaders},รวมมา,รวมขาด,ร้อยละ,ผลประเมิน\n`;
-    visibleRows.forEach((r) => {
-      const s = r.student;
-      const cols = weekdaysInRange.map((d) => {
-        const rec = r.dateMap[d];
-        if (!rec) return csvCell('ขาด');
-        if (rec.time_in && rec.time_out) return csvCell(`มา(${fmtTime(rec.time_in)}-${fmtTime(rec.time_out)})`);
-        return csvCell(`เข้า(${fmtTime(rec.time_in)})`);
+    groupedSections.forEach((grp, idx) => {
+      if (idx > 0) csv += '\n';
+      grp.rows.forEach((r) => {
+        const s = r.student;
+        const cols = weekdaysInRange.map((d) => {
+          const rec = r.dateMap[d];
+          if (!rec) return csvCell('ขาด');
+          if (rec.time_in && rec.time_out) return csvCell(`มา(${fmtTime(rec.time_in)}-${fmtTime(rec.time_out)})`);
+          return csvCell(`เข้า(${fmtTime(rec.time_in)})`);
+        });
+        const stLabel = r.status === 'fail' ? 'ไม่ผ่าน' : 'ผ่าน';
+        csv += [
+          csvCell(s.student_code), csvCell(s.full_name), csvCell(s.class_level || ''), csvCell(s.department || ''),
+          ...cols,
+          csvCell(r.presentDays), csvCell(r.absentDays), csvCell(`${r.percent}%`), csvCell(stLabel),
+        ].join(',') + '\n';
       });
-      const stLabel = r.status === 'fail' ? 'ไม่ผ่าน' : 'ผ่าน';
-      csv += [
-        csvCell(s.student_code), csvCell(s.full_name), csvCell(s.class_level || ''), csvCell(s.department || ''),
-        ...cols,
-        csvCell(r.presentDays), csvCell(r.absentDays), csvCell(`${r.percent}%`), csvCell(stLabel),
-      ].join(',') + '\n';
     });
     downloadBlob(csv, `ตารางเช็คชื่อรายวัน_${fromDate}_ถึง_${toDate}.csv`, 'text/csv;charset=utf-8');
     showToast(`ส่งออกตารางเช็คชื่อรายวันสำเร็จ (${visibleRows.length} คน × ${weekdaysInRange.length} วัน)`, 'success');
@@ -492,8 +523,8 @@ export default function ReportsCenter({ students = [], holidays = [], showToast 
         </div>
       </div>
 
-      {/* Live Evaluation Table */}
-      <div className="bg-white dark:bg-slate-900 rounded-3xl p-5 border border-slate-200 dark:border-slate-800 space-y-3 no-print">
+      {/* Live Evaluation Tables — Separated Clearly by Department & Class Level */}
+      <div className="bg-white dark:bg-slate-900 rounded-3xl p-5 border border-slate-200 dark:border-slate-800 space-y-5 no-print">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-1.5">
             {[
@@ -516,77 +547,113 @@ export default function ReportsCenter({ students = [], holidays = [], showToast 
               </button>
             ))}
           </div>
-          <button type="button" onClick={loadRangeAttendance} className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 flex items-center gap-1.5 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer">
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} /> รีเฟรชข้อมูล
-          </button>
+          <div className="flex items-center gap-2">
+            <span className="text-[11px] text-slate-400 font-semibold">แยกตามแผนก/ชั้นปี: {groupedSections.length} กลุ่ม</span>
+            <button type="button" onClick={loadRangeAttendance} className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 flex items-center gap-1.5 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer">
+              <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} /> รีเฟรชข้อมูล
+            </button>
+          </div>
         </div>
 
-        <div className="overflow-x-auto custom-scroll">
-          <table className="w-full text-left text-xs min-w-[860px] whitespace-nowrap">
-            <thead className="bg-slate-50 dark:bg-slate-800/70 text-slate-500 uppercase">
-              <tr>
-                <th className="py-2.5 px-3">รหัส</th>
-                <th className="py-2.5 px-3">ชื่อ-นามสกุล</th>
-                <th className="py-2.5 px-3">ชั้น / แผนก</th>
-                <th className="py-2.5 px-3 text-center">มาครบ</th>
-                <th className="py-2.5 px-3 text-center">เฉพาะเข้า</th>
-                <th className="py-2.5 px-3 text-center">รวมมา</th>
-                <th className="py-2.5 px-3 text-center">วันขาด</th>
-                <th className="py-2.5 px-3 w-36">ร้อยละ (%)</th>
-                <th className="py-2.5 px-3 text-center">เข้าเฉลี่ย</th>
-                <th className="py-2.5 px-3">ผลการประเมิน</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-              {visibleRows.length === 0 ? (
-                <tr>
-                  <td colSpan={10} className="py-10 text-center text-slate-400">ไม่พบรายชื่อตามเงื่อนไขที่เลือก</td>
-                </tr>
-              ) : (
-                visibleRows.map((r) => (
-                  <tr key={r.student.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
-                    <td className="py-2.5 px-3 font-mono font-bold">{r.student.student_code}</td>
-                    <td className="py-2.5 px-3 font-semibold">{r.student.full_name}</td>
-                    <td className="py-2.5 px-3 text-slate-500">{r.student.class_level || '-'} • {r.student.department || '-'}</td>
-                    <td className="py-2.5 px-3 text-center font-mono text-emerald-600 font-bold">{r.fullDays}</td>
-                    <td className="py-2.5 px-3 text-center font-mono text-amber-600">{r.inOnlyDays}</td>
-                    <td className="py-2.5 px-3 text-center font-mono font-bold">{r.presentDays}/{totalSchoolDays}</td>
-                    <td className="py-2.5 px-3 text-center font-mono text-rose-600 font-bold">{r.absentDays}</td>
-                    <td className="py-2.5 px-3">
-                      <div className="flex items-center gap-2">
-                        <div className="flex-1 h-2 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
-                          <div
-                            className={`h-full ${r.status === 'pass' ? 'bg-emerald-500' : r.status === 'risk' ? 'bg-amber-500' : 'bg-rose-500'}`}
-                            style={{ width: `${r.percent}%` }}
-                          />
-                        </div>
-                        <span className="font-mono font-bold w-11 text-right">{r.percent}%</span>
-                      </div>
-                    </td>
-                    <td className="py-2.5 px-3 text-center font-mono text-slate-600 dark:text-slate-300">{r.avgIn}</td>
-                    <td className="py-2.5 px-3">
-                      <span
-                        className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
-                          r.status === 'pass'
-                            ? 'bg-emerald-100 text-emerald-700'
-                            : r.status === 'risk'
-                            ? 'bg-amber-100 text-amber-800'
-                            : 'bg-rose-100 text-rose-700'
-                        }`}
-                      >
-                        {r.status === 'pass' ? '✔ ผ่าน' : r.status === 'risk' ? '⚠ เสี่ยง' : '✘ ไม่ผ่าน'}
-                      </span>
-                      <span className="ml-1.5 text-[10px] text-slate-400">{r.note}</span>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
+        {groupedSections.length === 0 ? (
+          <div className="py-12 text-center text-slate-400 rounded-2xl border border-dashed border-slate-200 dark:border-slate-800">
+            ไม่พบรายชื่อตามเงื่อนไขที่เลือก
+          </div>
+        ) : (
+          <div className="space-y-6">
+            {groupedSections.map((grp) => (
+              <div
+                key={grp.key}
+                className="rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden bg-slate-50/30 dark:bg-slate-950/30"
+              >
+                {/* Clear Department & Grade Divider Header */}
+                <div className="px-4 py-3 bg-gradient-to-r from-teal-50/90 to-slate-50 dark:from-teal-950/60 dark:to-slate-900 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="px-2.5 py-1 rounded-xl bg-teal-600 text-white font-bold text-xs">
+                      แผนก: {grp.dept}
+                    </span>
+                    <span className="px-2.5 py-1 rounded-xl bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 font-bold text-xs">
+                      ระดับชั้น: {grp.cls}
+                    </span>
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400 font-semibold">
+                      ({grp.rows.length} คน)
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold">
+                    <span className="px-2 py-0.5 rounded-lg bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300">ผ่าน {grp.pass}</span>
+                    {grp.risk > 0 && (
+                      <span className="px-2 py-0.5 rounded-lg bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300">เสี่ยง {grp.risk}</span>
+                    )}
+                    {grp.fail > 0 && (
+                      <span className="px-2 py-0.5 rounded-lg bg-rose-100 dark:bg-rose-950 text-rose-700 dark:text-rose-300">ไม่ผ่าน {grp.fail}</span>
+                    )}
+                  </div>
+                </div>
+
+                <div className="overflow-x-auto custom-scroll bg-white dark:bg-slate-900">
+                  <table className="w-full text-left text-xs min-w-[820px] whitespace-nowrap">
+                    <thead className="bg-slate-50/80 dark:bg-slate-800/60 text-slate-500 uppercase">
+                      <tr>
+                        <th className="py-2 px-3 w-10 text-center">#</th>
+                        <th className="py-2 px-3">รหัส</th>
+                        <th className="py-2 px-3">ชื่อ-นามสกุล</th>
+                        <th className="py-2 px-3 text-center">มาครบ</th>
+                        <th className="py-2 px-3 text-center">เฉพาะเข้า</th>
+                        <th className="py-2 px-3 text-center">รวมมา</th>
+                        <th className="py-2 px-3 text-center">วันขาด</th>
+                        <th className="py-2 px-3 w-36">ร้อยละ (%)</th>
+                        <th className="py-2 px-3 text-center">เข้าเฉลี่ย</th>
+                        <th className="py-2 px-3">ผลการประเมิน</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                      {grp.rows.map((r, idx) => (
+                        <tr key={r.student.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
+                          <td className="py-2.5 px-3 text-center font-mono text-slate-400">{idx + 1}</td>
+                          <td className="py-2.5 px-3 font-mono font-bold">{r.student.student_code}</td>
+                          <td className="py-2.5 px-3 font-semibold">{r.student.full_name}</td>
+                          <td className="py-2.5 px-3 text-center font-mono text-emerald-600 font-bold">{r.fullDays}</td>
+                          <td className="py-2.5 px-3 text-center font-mono text-amber-600">{r.inOnlyDays}</td>
+                          <td className="py-2.5 px-3 text-center font-mono font-bold">{r.presentDays}/{totalSchoolDays}</td>
+                          <td className="py-2.5 px-3 text-center font-mono text-rose-600 font-bold">{r.absentDays}</td>
+                          <td className="py-2.5 px-3">
+                            <div className="flex items-center gap-2">
+                              <div className="flex-1 h-2 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
+                                <div
+                                  className={`h-full ${r.status === 'pass' ? 'bg-emerald-500' : r.status === 'risk' ? 'bg-amber-500' : 'bg-rose-500'}`}
+                                  style={{ width: `${r.percent}%` }}
+                                />
+                              </div>
+                              <span className="font-mono font-bold w-11 text-right">{r.percent}%</span>
+                            </div>
+                          </td>
+                          <td className="py-2.5 px-3 text-center font-mono text-slate-600 dark:text-slate-300">{r.avgIn}</td>
+                          <td className="py-2.5 px-3">
+                            <span
+                              className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
+                                r.status === 'pass'
+                                  ? 'bg-emerald-100 text-emerald-700'
+                                  : r.status === 'risk'
+                                  ? 'bg-amber-100 text-amber-800'
+                                  : 'bg-rose-100 text-rose-700'
+                              }`}
+                            >
+                              {r.status === 'pass' ? '✔ ผ่าน' : r.status === 'risk' ? '⚠ เสี่ยง' : '✘ ไม่ผ่าน'}
+                            </span>
+                            <span className="ml-1.5 text-[10px] text-slate-400">{r.note}</span>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
 
-      {/* Printable Official A4 Report */}
+      {/* Printable Official A4 Report (Grouped clearly by Department & Class Level) */}
       <div id="printable-area" className="hidden p-6 space-y-5 text-slate-900">
         <div className="border-b-2 border-teal-700 pb-3 flex items-start justify-between">
           <div>
@@ -600,38 +667,44 @@ export default function ReportsCenter({ students = [], holidays = [], showToast 
             <div>ผ่าน {summary.pass} | เสี่ยง {summary.risk} | ไม่ผ่าน {summary.fail} (รวม {summary.total} คน)</div>
           </div>
         </div>
-        <table className="w-full text-[11px] border-collapse border border-slate-300">
-          <thead>
-            <tr className="bg-slate-100">
-              <th className="border border-slate-300 p-1.5">ลำดับ</th>
-              <th className="border border-slate-300 p-1.5 text-left">รหัส</th>
-              <th className="border border-slate-300 p-1.5 text-left">ชื่อ-นามสกุล</th>
-              <th className="border border-slate-300 p-1.5">ชั้น/แผนก</th>
-              <th className="border border-slate-300 p-1.5">มาครบ</th>
-              <th className="border border-slate-300 p-1.5">เฉพาะเข้า</th>
-              <th className="border border-slate-300 p-1.5">วันขาด</th>
-              <th className="border border-slate-300 p-1.5">ร้อยละ</th>
-              <th className="border border-slate-300 p-1.5">ผลประเมิน</th>
-            </tr>
-          </thead>
-          <tbody>
-            {visibleRows.map((r, i) => (
-              <tr key={r.student.id}>
-                <td className="border border-slate-300 p-1.5 text-center">{i + 1}</td>
-                <td className="border border-slate-300 p-1.5 font-mono">{r.student.student_code}</td>
-                <td className="border border-slate-300 p-1.5">{r.student.full_name}</td>
-                <td className="border border-slate-300 p-1.5 text-center">{r.student.class_level || '-'}</td>
-                <td className="border border-slate-300 p-1.5 text-center">{r.fullDays}</td>
-                <td className="border border-slate-300 p-1.5 text-center">{r.inOnlyDays}</td>
-                <td className="border border-slate-300 p-1.5 text-center">{r.absentDays}</td>
-                <td className="border border-slate-300 p-1.5 text-center font-bold">{r.percent}%</td>
-                <td className="border border-slate-300 p-1.5 text-center font-bold">
-                  {r.status === 'pass' ? 'ผ่าน' : r.status === 'risk' ? 'ผ่าน(เสี่ยง)' : 'ไม่ผ่าน'}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        {groupedSections.map((grp) => (
+          <div key={grp.key} className="space-y-1.5 pt-2" style={{ breakInside: 'avoid-page' }}>
+            <div className="text-xs font-bold bg-slate-100 border border-slate-300 px-3 py-1.5 flex items-center justify-between">
+              <span>แผนกวิชา: {grp.dept} — ระดับชั้น: {grp.cls} ({grp.rows.length} คน)</span>
+              <span>ผ่าน {grp.pass} | เสี่ยง {grp.risk} | ไม่ผ่าน {grp.fail}</span>
+            </div>
+            <table className="w-full text-[11px] border-collapse border border-slate-300">
+              <thead>
+                <tr className="bg-slate-50">
+                  <th className="border border-slate-300 p-1.5 w-10">ลำดับ</th>
+                  <th className="border border-slate-300 p-1.5 text-left">รหัส</th>
+                  <th className="border border-slate-300 p-1.5 text-left">ชื่อ-นามสกุล</th>
+                  <th className="border border-slate-300 p-1.5">มาครบ</th>
+                  <th className="border border-slate-300 p-1.5">เฉพาะเข้า</th>
+                  <th className="border border-slate-300 p-1.5">วันขาด</th>
+                  <th className="border border-slate-300 p-1.5">ร้อยละ</th>
+                  <th className="border border-slate-300 p-1.5">ผลประเมิน</th>
+                </tr>
+              </thead>
+              <tbody>
+                {grp.rows.map((r, i) => (
+                  <tr key={r.student.id}>
+                    <td className="border border-slate-300 p-1.5 text-center">{i + 1}</td>
+                    <td className="border border-slate-300 p-1.5 font-mono">{r.student.student_code}</td>
+                    <td className="border border-slate-300 p-1.5">{r.student.full_name}</td>
+                    <td className="border border-slate-300 p-1.5 text-center">{r.fullDays}</td>
+                    <td className="border border-slate-300 p-1.5 text-center">{r.inOnlyDays}</td>
+                    <td className="border border-slate-300 p-1.5 text-center">{r.absentDays}</td>
+                    <td className="border border-slate-300 p-1.5 text-center font-bold">{r.percent}%</td>
+                    <td className="border border-slate-300 p-1.5 text-center font-bold">
+                      {r.status === 'pass' ? 'ผ่าน' : r.status === 'risk' ? 'ผ่าน(เสี่ยง)' : 'ไม่ผ่าน'}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ))}
         <div className="grid grid-cols-2 gap-10 pt-10 text-xs text-center">
           <div>
             <div>ลงชื่อ ......................................................</div>

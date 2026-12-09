@@ -307,6 +307,15 @@ export default function QrScannerModal({
             <h3 className="font-bold text-base text-slate-900 dark:text-white flex items-center gap-2">
               <QrCode className="w-5 h-5 text-indigo-600" />
               สแกนเช็คชื่อด้วย QR Code
+              <span className={`text-[10px] px-2 py-0.5 rounded-full font-bold ${
+                qrConfig?.mode === 'dynamic'
+                  ? 'bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300'
+                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+              }`}>
+                {qrConfig?.mode === 'dynamic'
+                  ? (qrConfig?.allow_static_cards ? `🔒 กันแคป ${qrConfig.ttl_sec || 60} วิ + บัตร A4` : `🔒 กันแคป ${qrConfig.ttl_sec || 60} วิ (เข้มงวด)`)
+                  : '🔓 โหมด QR คงที่'}
+              </span>
             </h3>
             <p className="text-[11px] text-slate-500">รองรับกล้องมือถือ / OBS Virtual Camera / อัปโหลดรูป / จำลอง</p>
           </div>
@@ -435,14 +444,26 @@ export default function QrScannerModal({
                 )}
                 <div className="flex-1 min-w-0 text-center sm:text-left space-y-2">
                   <div className="font-bold text-sm text-slate-900 dark:text-white truncate">{simStudent.full_name}</div>
-                  <div className="font-mono text-[11px] text-slate-500">NFC_QR:{simStudent.student_code}</div>
-                  <button
-                    type="button"
-                    onClick={() => processQrPayload(buildQrPayload(simStudent.student_code, qrConfig), 'sim')}
-                    className="w-full sm:w-auto px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold flex items-center justify-center gap-1.5 cursor-pointer"
-                  >
-                    <Zap className="w-4 h-4" /> จำลองสแกน QR ของคนนี้เลย
-                  </button>
+                  <div className="font-mono text-[10px] text-slate-500 break-all">
+                    {buildQrPayload(simStudent.student_code, qrConfig)}
+                  </div>
+                  <div className="flex flex-wrap gap-1.5 justify-center sm:justify-start">
+                    <button
+                      type="button"
+                      onClick={() => processQrPayload(buildQrPayload(simStudent.student_code, qrConfig), 'sim')}
+                      className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <Zap className="w-4 h-4" /> สแกน QR สด
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => processQrPayload(`NFC_QR:${simStudent.student_code}`, 'sim')}
+                      className="px-3 py-2 rounded-xl bg-amber-50 dark:bg-amber-950/60 hover:bg-amber-100 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800 font-bold cursor-pointer"
+                      title="ทดสอบสแกน QR คงที่ / ภาพแคปเก่า เพื่อดูความต่างระหว่างเปิดและปิดโหมดกันแคป"
+                    >
+                      ทดสอบ QR คงที่/แคปเก่า
+                    </button>
+                  </div>
                 </div>
               </div>
             )}

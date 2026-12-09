@@ -390,92 +390,134 @@ export default function SchoolToolsPanel({
 
       {/* 0B. Dynamic Anti-Screenshot QR Settings */}
       <div className="bg-white dark:bg-slate-900 rounded-3xl p-5 sm:p-6 border border-slate-200 dark:border-slate-800 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100 dark:border-slate-800">
+        <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-100 dark:border-slate-800">
           <div>
             <h3 className="font-bold text-sm sm:text-base text-slate-900 dark:text-white flex items-center gap-2">
               <ShieldCheck className="w-4 h-4 text-indigo-600" />
               ความปลอดภัย QR Code (กันแคปหน้าจอส่งเพื่อนสแกนแทน)
+              <span className={`text-[10px] px-2.5 py-0.5 rounded-full font-bold ${
+                qrCfg.mode === 'dynamic'
+                  ? 'bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300'
+                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+              }`}>
+                {qrCfg.mode === 'dynamic' ? `🔒 เปิดอยู่ (เปลี่ยนทุก ${qrCfg.ttl_sec || 60} วิ)` : '🔓 ปิดอยู่ (QR คงที่)'}
+              </span>
             </h3>
             <p className="text-[11px] text-slate-500 mt-0.5">
-              โหมด Dynamic QR จะสุ่มรหัสใหม่บนหน้าจอมือถือนักเรียนตามเวลา ภาพที่แคปไว้จะหมดอายุอัตโนมัติ
+              {qrCfg.mode === 'dynamic'
+                ? 'เปิดกันแคปหน้าจออยู่: QR บนเว็บนักเรียนจะเปลี่ยนรหัสทุก ' + (qrCfg.ttl_sec || 60) + ' วิ, ซ่อนปุ่มดาวน์โหลดรูป, และปฏิเสธภาพแคปเก่า/QR หมดอายุทันที'
+                : 'ปิดกันแคปหน้าจออยู่: ใช้ QR คงที่ (NFC_QR) นักเรียนบันทึกรูปเก็บไว้ได้ และสแกนบัตรพิมพ์ A4 ได้ทุกใบ'}
             </p>
           </div>
-          <span className={`text-[10px] px-2.5 py-1 rounded-full font-bold ${
-            qrCfg.mode === 'dynamic'
-              ? 'bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300'
-              : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
-          }`}>
-            {qrCfg.mode === 'dynamic' ? `🔒 Dynamic QR (${qrCfg.ttl_sec} วิ)` : 'QR คงที่ (Static)'}
-          </span>
+          <label className="inline-flex items-center gap-2 cursor-pointer px-3.5 py-2 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200 dark:border-indigo-800 font-bold text-indigo-700 dark:text-indigo-300">
+            <input
+              type="checkbox"
+              disabled={savingQr}
+              checked={qrCfg.mode === 'dynamic'}
+              onChange={(e) => {
+                const next = {
+                  ...qrCfg,
+                  mode: e.target.checked ? 'dynamic' : 'static',
+                  allow_static_cards: e.target.checked ? false : true,
+                };
+                setQrCfg(next);
+                handleSaveQrConfig(next);
+              }}
+              className="accent-indigo-600 w-4 h-4"
+            />
+            <span>เปิดโหมดกันแคปหน้าจอ</span>
+          </label>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <div>
-            <label className="block font-semibold text-slate-500 mb-1">รูปแบบ QR บนหน้าเว็บนักเรียน</label>
-            <CustomSelect
-              value={qrCfg.mode}
-              onChange={(val) => setQrCfg((c) => ({ ...c, mode: val }))}
-              options={[
-                { value: 'dynamic', label: 'Dynamic QR (กันแคปหน้าจอ)', sub: 'เปลี่ยนรหัสอัตโนมัติตามเวลา' },
-                { value: 'static', label: 'Static QR (รหัสคงที่)', sub: 'ดาวน์โหลดเก็บไว้ในเครื่องได้' },
-              ]}
-            />
-          </div>
-          <div>
-            <label className="block font-semibold text-slate-500 mb-1">รอบเปลี่ยนรหัส (วินาที)</label>
-            <CustomSelect
-              value={String(qrCfg.ttl_sec || 60)}
-              onChange={(val) => setQrCfg((c) => ({ ...c, ttl_sec: Number(val) }))}
-              options={[
-                { value: '30', label: 'ทุก 30 วินาที (เข้มงวด)' },
-                { value: '60', label: 'ทุก 60 วินาที (แนะนำ)' },
-                { value: '120', label: 'ทุก 120 วินาที (ผ่อนปรน)' },
-              ]}
-            />
-          </div>
-          <div>
-            <label className="block font-semibold text-slate-500 mb-1">รหัสลับลายเซ็น QR (Secret)</label>
-            <div className="flex gap-1.5">
-              <input
-                type="text"
-                value={qrCfg.secret || ''}
-                onChange={(e) => setQrCfg((c) => ({ ...c, secret: e.target.value }))}
-                className="flex-1 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 font-mono"
-              />
-              <button
-                type="button"
-                title="สุ่มรหัสลับใหม่"
-                onClick={() => setQrCfg((c) => ({ ...c, secret: 'NFC-' + Math.random().toString(36).slice(2, 8).toUpperCase() }))}
-                className="px-2.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-              >
-                <RefreshCw className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          </div>
+        {/* Clear Visual Comparison Banner */}
+        <div className={`p-3 rounded-2xl border text-[11px] leading-relaxed ${
+          qrCfg.mode === 'dynamic'
+            ? 'bg-indigo-50/70 dark:bg-indigo-950/40 border-indigo-200 dark:border-indigo-800 text-indigo-800 dark:text-indigo-200'
+            : 'bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+        }`}>
+          {qrCfg.mode === 'dynamic' ? (
+            <>
+              <b>สถานะปัจจุบัน (เปิดความปลอดภัยสูง):</b> หน้าจอมือถือนักเรียนจะแสดง <b>Dynamic QR + แถบนับถอยหลัง {qrCfg.ttl_sec || 60} วิ</b> ไม่มีปุ่มเซฟรูป — ถ้ามีคนแคปส่งเพื่อนเกินเวลาหรือเอา QR คงที่เดิมมาสแกนจะถูกปฏิเสธทันที
+              {qrCfg.allow_static_cards ? ' (ยกเว้นบัตรพิมพ์ A4 ที่ติ๊กอนุญาตไว้ด้านล่าง)' : ' (บล็อกทั้งภาพแคปเก่าและ QR คงที่ทั้งหมด)'}
+            </>
+          ) : (
+            <>
+              <b>สถานะปัจจุบัน (ปิดโหมดกันแคป / โหมดสะดวก):</b> หน้าจอนักเรียนแสดง <b>QR คงที่ (NFC_QR)</b> พร้อมปุ่มบันทึกรูปลงเครื่อง และรับสแกนทั้งบัตรพิมพ์ A4 และภาพ QR ที่บันทึกไว้ได้ไม่หมดอายุ
+            </>
+          )}
         </div>
 
         {qrCfg.mode === 'dynamic' && (
-          <label className="inline-flex items-center gap-2 cursor-pointer px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 font-semibold">
-            <input
-              type="checkbox"
-              checked={Boolean(qrCfg.allow_static_cards)}
-              onChange={(e) => setQrCfg((c) => ({ ...c, allow_static_cards: e.target.checked }))}
-              className="accent-indigo-600 w-4 h-4"
-            />
-            <span>อนุญาตให้สแกนบัตรพิมพ์กระดาษ A4 (Static QR) ควบคู่กับ Dynamic QR บนมือถือได้</span>
-          </label>
-        )}
+          <div className="space-y-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block font-semibold text-slate-500 mb-1">รอบเปลี่ยนรหัส QR (วินาที)</label>
+                <CustomSelect
+                  value={String(qrCfg.ttl_sec || 60)}
+                  onChange={(val) => {
+                    const next = { ...qrCfg, ttl_sec: Number(val) };
+                    setQrCfg(next);
+                    handleSaveQrConfig(next);
+                  }}
+                  options={[
+                    { value: '30', label: 'ทุก 30 วินาที (เข้มงวด)' },
+                    { value: '60', label: 'ทุก 60 วินาที (แนะนำ)' },
+                    { value: '120', label: 'ทุก 120 วินาที (ผ่อนปรน)' },
+                  ]}
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-500 mb-1">รหัสลับลายเซ็น QR (Secret)</label>
+                <div className="flex gap-1.5">
+                  <input
+                    type="text"
+                    value={qrCfg.secret || ''}
+                    onChange={(e) => setQrCfg((c) => ({ ...c, secret: e.target.value }))}
+                    className="flex-1 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 font-mono"
+                  />
+                  <button
+                    type="button"
+                    title="สุ่มรหัสลับใหม่และบันทึกทันที"
+                    onClick={() => {
+                      const next = { ...qrCfg, secret: 'NFC-' + Math.random().toString(36).slice(2, 8).toUpperCase() };
+                      setQrCfg(next);
+                      handleSaveQrConfig(next);
+                    }}
+                    className="px-2.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            </div>
 
-        <div>
-          <button
-            type="button"
-            disabled={savingQr}
-            onClick={() => handleSaveQrConfig()}
-            className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white font-bold inline-flex items-center gap-1.5 cursor-pointer"
-          >
-            <CheckCircle2 className="w-4 h-4" /> บันทึกการตั้งค่า QR
-          </button>
-        </div>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label className="inline-flex items-center gap-2 cursor-pointer px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 font-semibold">
+                <input
+                  type="checkbox"
+                  disabled={savingQr}
+                  checked={Boolean(qrCfg.allow_static_cards)}
+                  onChange={(e) => {
+                    const next = { ...qrCfg, allow_static_cards: e.target.checked };
+                    setQrCfg(next);
+                    handleSaveQrConfig(next);
+                  }}
+                  className="accent-indigo-600 w-4 h-4"
+                />
+                <span>อนุญาตให้สแกนบัตรพิมพ์กระดาษ A4 (QR คงที่) ควบคู่ด้วย</span>
+              </label>
+
+              <button
+                type="button"
+                disabled={savingQr}
+                onClick={() => handleSaveQrConfig()}
+                className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white font-bold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <CheckCircle2 className="w-4 h-4" /> บันทึกรหัสลับ
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* 1. Custom Public Holidays */}

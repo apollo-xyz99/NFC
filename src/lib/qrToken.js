@@ -2,7 +2,7 @@
 export const DEFAULT_QR_CONFIG = {
   mode: 'dynamic', // 'dynamic' | 'static'
   ttl_sec: 60,
-  allow_static_cards: true, // Allow printed A4 static QR cards even when mobile uses Dynamic QR
+  allow_static_cards: false, // Strict by default: block static screenshots when Dynamic QR is ON
   secret: 'NFC-SCHOOL-2569',
 };
 
