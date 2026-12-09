@@ -17,7 +17,9 @@ export default function KioskView({
   realtimeStatus,
   isAdmin,
   qrCamRunning,
-  backendMode = 'cloud',
+  backendMode = 'auto',
+  activeBackend = 'cloud',
+  dualHealth = { cloudOk: true, localOk: false },
   pendingLocalSync = 0,
   usbConnected = false,
   onToggleUsbEsp32,
@@ -105,20 +107,29 @@ export default function KioskView({
             </button>
           )}
 
-          {backendMode !== 'cloud' && (
+          {(backendMode === 'local' || dualHealth.localOk || activeBackend === 'local' || pendingLocalSync > 0) && (
             <span
               className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold border ${
-                backendMode === 'local'
+                backendMode === 'auto' && activeBackend === 'local'
+                  ? 'bg-amber-50 dark:bg-amber-950 text-amber-800 dark:text-amber-300 border-amber-300 dark:border-amber-700'
+                  : backendMode === 'local'
                   ? 'bg-teal-50 dark:bg-teal-950 text-teal-700 dark:text-teal-300 border-teal-200 dark:border-teal-800'
                   : 'bg-sky-50 dark:bg-sky-950 text-sky-700 dark:text-sky-300 border-sky-200 dark:border-sky-800'
               }`}
             >
+              <span className={`w-2 h-2 rounded-full ${
+                backendMode === 'auto' && activeBackend === 'local'
+                  ? 'bg-amber-500 animate-pulse'
+                  : 'bg-emerald-500'
+              }`} />
               <HardDrive className="w-3.5 h-3.5" />
-              {backendMode === 'local'
+              {backendMode === 'auto' && activeBackend === 'local'
+                ? `คอมพยุงระบบแทนอยู่ (รอ Cloud${pendingLocalSync > 0 ? ` • ค้างซิงค์ ${pendingLocalSync}` : ''})`
+                : backendMode === 'local'
                 ? 'Local SQLite (แผน 2)'
-                : pendingLocalSync > 0
-                ? `Hybrid (รอซิงค์ ${pendingLocalSync})`
-                : 'Hybrid (สำรองในคอม)'}
+                : dualHealth.cloudOk && dualHealth.localOk
+                ? `Cloud + คอมพร้อมพยุง${pendingLocalSync > 0 ? ` (ซิงค์ ${pendingLocalSync})` : ''}`
+                : `รอซิงค์ ${pendingLocalSync}`}
             </span>
           )}
 

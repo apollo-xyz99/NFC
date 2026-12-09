@@ -5,8 +5,9 @@ import ConfirmModal from './components/ConfirmModal';
 import KioskView from './views/KioskView';
 import StudentPortal from './views/StudentPortal';
 import {
-  getSupabase, getCloudSupabase, fetchAllRows, getTodayStr, playBeep,
-  getBackendMode, runLocalFallbackRpc, getLocalPendingQueue, syncLocalQueueToSupabase,
+  getSupabase, getCloudSupabase, createLocalClient, fetchAllRows, getTodayStr, playBeep,
+  getBackendMode, getActiveBackend, setActiveBackend, probeCloudHealth, checkLocalServerHealth,
+  runLocalFallbackRpc, getLocalPendingQueue, syncLocalQueueToSupabase, mirrorSupabaseToLocal,
 } from './lib/supabase';
 import { DEFAULT_QR_CONFIG } from './lib/qrToken';
 
@@ -45,11 +46,14 @@ export default function App() {
   const [kioskQrOpen, setKioskQrOpen] = useState(false);
   const [qrCamRunning, setQrCamRunning] = useState(false);
   const [backendMode, setBackendMode] = useState(() => getBackendMode());
+  const [activeBackend, setActiveBackendState] = useState(() => getActiveBackend());
+  const [dualHealth, setDualHealth] = useState({ cloudOk: true, localOk: false });
   const [bootTick, setBootTick] = useState(0);
   const [pendingLocalSync, setPendingLocalSync] = useState(0);
   const [usbConnected, setUsbConnected] = useState(false);
   const [realtimeStatus, setRealtimeStatus] = useState('กำลังเชื่อมต่อ Realtime...');
   const qrMethodMapRef = useRef({}); // tracks QR scans by `${work_date}:${student_code}` even before SQL migration
+  const autoMirroredRef = useRef(false);
   const usbPortRef = useRef(null);
   const usbReaderRef = useRef(null);
   const handleRunScanRef = useRef(null);
@@ -263,6 +267,7 @@ export default function App() {
   const bootSystem = useCallback(async () => {
     const mode = getBackendMode();
     setBackendMode(mode);
+    setActiveBackendState(getActiveBackend());
     setBootTick((t) => t + 1);
     const sb = getSupabase();
     try {
@@ -302,8 +307,12 @@ export default function App() {
         loadTimeSimRef.current?.();
       })
       .subscribe((status) => {
-        if (getBackendMode() === 'local') {
-          setRealtimeStatus('Local SQLite Server พร้อมทำงาน (LAN / USB)');
+        if (getActiveBackend() === 'local') {
+          setRealtimeStatus(
+            getBackendMode() === 'auto'
+              ? 'Local SQLite พยุงระบบแทนชั่วคราว (รอ Cloud กลับมา)'
+              : 'Local SQLite Server พร้อมทำงาน (LAN / USB)'
+          );
         } else if (status === 'SUBSCRIBED') {
           setRealtimeStatus('Realtime พร้อมทำงาน (ดักฟัง Velxio / ESP32 อัตโนมัติ)');
         } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
@@ -336,37 +345,102 @@ export default function App() {
     };
   }, [bootTick]);
 
-  // Hybrid Mode Auto-Sync: when internet/Supabase is online, flush any offline scans stored in Local PC SQLite
+  // Smart Auto-Failover + Auto-Recovery + Silent Mirror Heartbeat (Cloud & Local work TOGETHER!)
   useEffect(() => {
-    if (backendMode !== 'hybrid') {
+    if (backendMode === 'cloud') {
+      setDualHealth({ cloudOk: true, localOk: false });
       setPendingLocalSync(0);
       return;
     }
     let stopped = false;
-    const checkAndSync = async () => {
-      try {
-        const queue = await getLocalPendingQueue();
-        if (stopped) return;
-        setPendingLocalSync(queue.length);
-        if (queue.length > 0 && navigator.onLine) {
-          const res = await syncLocalQueueToSupabase(getCloudSupabase());
-          if (!stopped && res.synced > 0) {
-            setPendingLocalSync(res.failed);
-            loadTodayFeedRef.current?.();
-            showToast(`ซิงค์ข้อมูลสำรองจากคอมขึ้น Supabase สำเร็จ ${res.synced} รายการ!`, 'success');
-          }
+
+    const runHeartbeat = async () => {
+      const [cloudRes, localRes] = await Promise.all([
+        backendMode === 'local' ? Promise.resolve({ ok: false }) : probeCloudHealth(),
+        checkLocalServerHealth(),
+      ]);
+      if (stopped) return;
+
+      const cloudOk = Boolean(cloudRes?.ok);
+      const localOk = Boolean(localRes?.ok);
+      setDualHealth({ cloudOk, localOk });
+
+      if (localOk) {
+        setPendingLocalSync(localRes?.counts?.pendingSync || 0);
+      }
+
+      if (backendMode !== 'auto') return;
+
+      const cur = getActiveBackend();
+
+      // 1. Auto-Failover: Cloud went down, Local PC SQLite is alive -> take over seamlessly!
+      if (!cloudOk && localOk && cur !== 'local') {
+        setActiveBackend('local');
+        setActiveBackendState('local');
+        setBootTick((t) => t + 1);
+        loadStudents();
+        loadTodayFeedRef.current?.();
+        showToast('⚡ เน็ต/Supabase ขัดข้อง — สลับมาใช้ Local SQLite ในคอมพยุงระบบให้อัตโนมัติแล้ว!', 'warning', 5000);
+        return;
+      }
+
+      // 2. Auto-Recovery: Cloud came back online while failed over on Local -> sync queue & switch back!
+      if (cloudOk && cur === 'local') {
+        let syncedCount = 0;
+        if (localOk) {
+          try {
+            const res = await syncLocalQueueToSupabase(getCloudSupabase());
+            syncedCount = res.synced || 0;
+            setPendingLocalSync(res.failed || 0);
+          } catch {}
         }
-      } catch {
-        // Local server may not be running right now
+        setActiveBackend('cloud');
+        setActiveBackendState('cloud');
+        setBootTick((t) => t + 1);
+        loadStudents();
+        loadTodayFeedRef.current?.();
+        showToast(
+          syncedCount > 0
+            ? `✔ Supabase กลับมาแล้ว! ซิงค์ข้อมูลจากคอมขึ้น ${syncedCount} รายการ และกลับสู่โหมดหลักแล้ว`
+            : '✔ Supabase กลับมาทำงานปกติแล้ว — สลับกลับสู่โหมดหลักอัตโนมัติ',
+          'success',
+          5000
+        );
+        return;
+      }
+
+      // 3. Both Cloud & Local alive: flush any leftover queue AND silently mirror students/settings to PC once!
+      if (cloudOk && localOk && cur === 'cloud') {
+        if ((localRes?.counts?.pendingSync || 0) > 0) {
+          try {
+            const res = await syncLocalQueueToSupabase(getCloudSupabase());
+            if (!stopped && res.synced > 0) {
+              setPendingLocalSync(res.failed || 0);
+              loadTodayFeedRef.current?.();
+              showToast(`ซิงค์ข้อมูลสำรองจากคอมขึ้น Supabase สำเร็จ ${res.synced} รายการ!`, 'success');
+            }
+          } catch {}
+        }
+        if (!autoMirroredRef.current) {
+          autoMirroredRef.current = true;
+          mirrorSupabaseToLocal(getCloudSupabase(), fetchAllRows).catch(() => {
+            autoMirroredRef.current = false;
+          });
+        }
       }
     };
-    checkAndSync();
-    const id = setInterval(checkAndSync, 20000);
+
+    runHeartbeat();
+    const id = setInterval(runHeartbeat, 12000);
+    window.addEventListener('online', runHeartbeat);
+    window.addEventListener('offline', runHeartbeat);
     return () => {
       stopped = true;
       clearInterval(id);
+      window.removeEventListener('online', runHeartbeat);
+      window.removeEventListener('offline', runHeartbeat);
     };
-  }, [backendMode, showToast]);
+  }, [backendMode, loadStudents, showToast]);
 
   // Direct USB Serial Bridge (Web Serial API) — works even when Wi-Fi & Router are completely down!
   const handleToggleUsbEsp32 = async () => {
@@ -441,6 +515,18 @@ export default function App() {
     const token = { studentCode: String(studentCodeHint || '').trim(), cardUid: cleanUid, method, at: Date.now(), shown: false };
     recentLocalScanRef.current = token;
     try {
+      // If in Auto mode and currently failed over to Local, tag scan with x-queue-sync so it auto-syncs when Cloud recovers!
+      if (getBackendMode() === 'auto' && getActiveBackend() === 'local') {
+        const localData = await runLocalFallbackRpc('record_scan', { p_uid: cleanUid }, true);
+        const tagged = { ...localData, scan_method: method };
+        token.shown = true;
+        showScanCard(tagged, false);
+        loadTodayFeed();
+        setPendingLocalSync((n) => n + 1);
+        showToast(`[Local พยุงระบบ • ${cleanUid}] ${tagged.full_name || cleanUid}: ${tagged.message || tagged.status}`, 'warning', 4200);
+        return tagged;
+      }
+
       const sb = getSupabase();
       const { data, error } = await sb.rpc('record_scan', { p_uid: cleanUid });
       if (error) throw error;
@@ -461,19 +547,23 @@ export default function App() {
       );
       return tagged;
     } catch (err) {
-      // Hybrid Auto-Fallback: if Supabase/internet fails, store locally in PC SQLite and queue for sync!
-      if (getBackendMode() === 'hybrid') {
+      // Auto-Failover on scan: if Supabase/internet fails, store locally in PC SQLite and switch to Local seamlessly!
+      if (getBackendMode() === 'auto') {
         try {
           const localData = await runLocalFallbackRpc('record_scan', { p_uid: cleanUid }, true);
+          setActiveBackend('local');
+          setActiveBackendState('local');
+          setBootTick((t) => t + 1);
           const tagged = {
             ...localData,
             scan_method: method,
-            message: `${localData?.message || ''} (บันทึกลงคอม Offline รอซิงค์ Supabase)`,
+            message: `${localData?.message || ''} (บันทึกลงคอมรอซิงค์ Supabase)`,
           };
           token.shown = true;
           showScanCard(tagged, false);
+          loadTodayFeed();
           setPendingLocalSync((n) => n + 1);
-          showToast(`[Offline สำรองลงคอม] ${tagged.full_name || cleanUid} (จะซิงค์ขึ้น Supabase อัตโนมัติเมื่อเน็ตมา)`, 'warning', 4500);
+          showToast(`[คอมพยุงระบบแทน] บันทึก ${tagged.full_name || cleanUid} ลงคอมแล้ว (จะซิงค์ขึ้นเมื่อเน็ตมา)`, 'warning', 4500);
           return tagged;
         } catch (localErr) {
           showToast('เชื่อมต่อทั้ง Supabase และ Local Server ไม่ได้: ' + localErr.message, 'error');
@@ -492,6 +582,17 @@ export default function App() {
     const token = { studentCode: code, cardUid: String(stu?.card_uid || '').trim().toUpperCase(), method: 'QR', at: Date.now(), shown: false };
     recentLocalScanRef.current = token;
     try {
+      if (getBackendMode() === 'auto' && getActiveBackend() === 'local') {
+        const localData = await runLocalFallbackRpc('record_qr_scan', { p_student_code: code }, true);
+        const tagged = { ...localData, scan_method: 'QR' };
+        token.shown = true;
+        showScanCard(tagged, false);
+        loadTodayFeed();
+        setPendingLocalSync((n) => n + 1);
+        showToast(`[QR • Local พยุงระบบ] ${tagged.full_name || code}: ${tagged.message || tagged.status}`, 'warning', 4200);
+        return tagged;
+      }
+
       const sb = getSupabase();
       const { data, error } = await sb.rpc('record_qr_scan', { p_student_code: code });
       if (!error && data) {
@@ -521,18 +622,22 @@ export default function App() {
       showToast(`${stu.full_name} ยังไม่มีบัตร NFC — กรุณารัน schema.sql ล่าสุดเพื่อเปิดใช้เช็ค QR โดยไม่ต้องผูกบัตร`, 'warning', 5500);
       return { status: 'unknown', scan_method: 'QR', full_name: stu.full_name, student_code: stu.student_code, message: 'กรุณารัน schema.sql ล่าสุด หรือผูกบัตร NFC ก่อน' };
     } catch (err) {
-      if (getBackendMode() === 'hybrid') {
+      if (getBackendMode() === 'auto') {
         try {
           const localData = await runLocalFallbackRpc('record_qr_scan', { p_student_code: code }, true);
+          setActiveBackend('local');
+          setActiveBackendState('local');
+          setBootTick((t) => t + 1);
           const tagged = {
             ...localData,
             scan_method: 'QR',
-            message: `${localData?.message || ''} (บันทึกลงคอม Offline รอซิงค์ Supabase)`,
+            message: `${localData?.message || ''} (บันทึกลงคอมรอซิงค์ Supabase)`,
           };
           token.shown = true;
           showScanCard(tagged, false);
+          loadTodayFeed();
           setPendingLocalSync((n) => n + 1);
-          showToast(`[QR Offline สำรองลงคอม] ${tagged.full_name || code} (จะซิงค์ขึ้น Supabase อัตโนมัติ)`, 'warning', 4500);
+          showToast(`[QR คอมพยุงระบบแทน] บันทึก ${tagged.full_name || code} ลงคอมแล้ว`, 'warning', 4500);
           return tagged;
         } catch (localErr) {
           showToast('สแกน QR ไม่สำเร็จทั้ง Cloud และ Local: ' + localErr.message, 'error');
@@ -589,15 +694,59 @@ export default function App() {
   };
 
   const handleAdminLogin = async (email, password) => {
-    const sb = getSupabase();
-    const { data, error } = await sb.auth.signInWithPassword({ email, password });
-    if (error) {
-      showToast('เข้าสู่ระบบไม่สำเร็จ: ' + error.message, 'error');
+    const cleanEmail = String(email || '').trim().toLowerCase();
+    const mode = getBackendMode();
+
+    // If user typed admin@local in auto mode -> try Local directly
+    if (mode === 'auto' && cleanEmail === 'admin@local') {
+      const localSb = createLocalClient();
+      const { data, error } = await localSb.auth.signInWithPassword({ email, password });
+      if (error) {
+        showToast('เข้าสู่ระบบ Local ไม่สำเร็จ: ' + error.message + ' (ตรวจสอบว่าเปิด npm.cmd run dev แล้ว)', 'error', 5000);
+        return;
+      }
+      setActiveBackend('local');
+      setActiveBackendState('local');
+      setBootTick((t) => t + 1);
+      setAdminUser(data.user);
+      showToast('เข้าสู่ระบบ Admin (Local SQLite) สำเร็จ', 'success');
+      loadStudents();
       return;
     }
-    setAdminUser(data.user);
-    showToast('เข้าสู่ระบบ Admin สำเร็จ', 'success');
-    loadStudents();
+
+    const sb = getSupabase();
+    const { data, error } = await sb.auth.signInWithPassword({ email, password });
+    if (!error && data?.user) {
+      setAdminUser(data.user);
+      showToast('เข้าสู่ระบบ Admin สำเร็จ', 'success');
+      loadStudents();
+      return;
+    }
+
+    // Auto-Failover Login: if primary backend is unreachable, try the other backend automatically!
+    const errMsg = error?.message || '';
+    const isNetworkErr = /fetch|network|timeout|เชื่อมต่อ/i.test(errMsg);
+    if (mode === 'auto' && isNetworkErr) {
+      const altTarget = getActiveBackend() === 'cloud' ? 'local' : 'cloud';
+      const altSb = altTarget === 'local' ? createLocalClient() : getCloudSupabase();
+      const altRes = await altSb.auth.signInWithPassword({ email, password });
+      if (!altRes.error && altRes.data?.user) {
+        setActiveBackend(altTarget);
+        setActiveBackendState(altTarget);
+        setBootTick((t) => t + 1);
+        setAdminUser(altRes.data.user);
+        showToast(
+          altTarget === 'local'
+            ? '⚡ Supabase ไม่ตอบสนอง — เข้าสู่ระบบผ่าน Local Server ในคอมแทนแล้ว'
+            : '✔ เชื่อมต่อผ่าน Supabase Cloud สำเร็จแล้ว',
+          'success'
+        );
+        loadStudents();
+        return;
+      }
+    }
+
+    showToast('เข้าสู่ระบบไม่สำเร็จ: ' + errMsg, 'error');
   };
 
   const handleAdminLogout = async () => {
@@ -633,6 +782,8 @@ export default function App() {
             isAdmin={Boolean(adminUser)}
             qrCamRunning={qrCamRunning}
             backendMode={backendMode}
+            activeBackend={activeBackend}
+            dualHealth={dualHealth}
             pendingLocalSync={pendingLocalSync}
             usbConnected={usbConnected}
             onToggleUsbEsp32={handleToggleUsbEsp32}

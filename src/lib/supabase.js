@@ -2,13 +2,13 @@ import { createClient } from '@supabase/supabase-js';
 import {
   getBackendMode, getLocalServerUrl, setBackendConfig, createLocalClient,
   checkLocalServerHealth, runLocalFallbackRpc, getLocalPendingQueue,
-  syncLocalQueueToSupabase, mirrorSupabaseToLocal,
+  syncLocalQueueToSupabase, mirrorSupabaseToLocal, canReachLocalFromOrigin,
 } from './localAdapter';
 
 export {
-  getBackendMode, getLocalServerUrl, setBackendConfig,
+  getBackendMode, getLocalServerUrl, setBackendConfig, createLocalClient,
   checkLocalServerHealth, runLocalFallbackRpc, getLocalPendingQueue,
-  syncLocalQueueToSupabase, mirrorSupabaseToLocal,
+  syncLocalQueueToSupabase, mirrorSupabaseToLocal, canReachLocalFromOrigin,
 };
 
 export const DEFAULT_SB_URL = 'https://fruuxilgwnoamuulvxwm.supabase.co';
@@ -25,6 +25,39 @@ export function getSbConfig() {
 
 let _sb = null;
 let _cloudSb = null;
+let _activeBackend = getBackendMode() === 'local' ? 'local' : 'cloud';
+
+export function getActiveBackend() {
+  return _activeBackend;
+}
+
+export function setActiveBackend(target) {
+  const next = target === 'local' ? 'local' : 'cloud';
+  if (_activeBackend !== next) {
+    _activeBackend = next;
+    _sb = null;
+  }
+  return _activeBackend;
+}
+
+export async function probeCloudHealth() {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return { ok: false, error: 'Offline' };
+  }
+  const { url, key } = getSbConfig();
+  try {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 3500);
+    const res = await fetch(`${url}/rest/v1/students?select=id&limit=1`, {
+      headers: { apikey: key },
+      signal: ctrl.signal,
+    });
+    clearTimeout(timer);
+    return { ok: res.ok, status: res.status };
+  } catch (err) {
+    return { ok: false, error: err?.message || 'Unreachable' };
+  }
+}
 
 export function getCloudSupabase() {
   if (!_cloudSb) {
@@ -36,11 +69,9 @@ export function getCloudSupabase() {
 
 export function getSupabase() {
   if (!_sb) {
-    if (getBackendMode() === 'local') {
-      _sb = createLocalClient(getLocalServerUrl());
-    } else {
-      _sb = getCloudSupabase();
-    }
+    const mode = getBackendMode();
+    const useLocal = mode === 'local' || (mode === 'auto' && _activeBackend === 'local');
+    _sb = useLocal ? createLocalClient(getLocalServerUrl()) : getCloudSupabase();
   }
   return _sb;
 }
@@ -58,6 +89,7 @@ export function resetSupabaseClient(url, key, mode, localUrl) {
   if (mode !== undefined || localUrl !== undefined) {
     setBackendConfig(mode ?? getBackendMode(), localUrl);
   }
+  _activeBackend = getBackendMode() === 'local' ? 'local' : 'cloud';
   _cloudSb = null;
   _sb = null;
   return getSupabase();

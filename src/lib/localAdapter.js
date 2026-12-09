@@ -5,7 +5,18 @@ const LOCAL_URL_KEY = 'nfc_local_url';
 
 export function getBackendMode() {
   const m = localStorage.getItem(MODE_KEY);
-  return ['cloud', 'hybrid', 'local'].includes(m) ? m : 'cloud';
+  if (m === 'hybrid') return 'auto';
+  return ['auto', 'cloud', 'local'].includes(m) ? m : 'auto';
+}
+
+export function canReachLocalFromOrigin() {
+  if (typeof window === 'undefined') return true;
+  const h = window.location.hostname;
+  const isLocalHost = h === 'localhost' || h === '127.0.0.1' || h.startsWith('192.168.') || h.startsWith('10.');
+  // Avoid mixed-content errors when opened on HTTPS Vercel without a custom HTTPS local URL
+  const url = getLocalServerUrl();
+  if (window.location.protocol === 'https:' && url.startsWith('http://') && !isLocalHost) return false;
+  return true;
 }
 
 export function getLocalServerUrl() {
@@ -19,8 +30,9 @@ export function getLocalServerUrl() {
 }
 
 export function setBackendConfig(mode, localUrl) {
-  if (['cloud', 'hybrid', 'local'].includes(mode)) {
-    localStorage.setItem(MODE_KEY, mode);
+  const normalized = mode === 'hybrid' ? 'auto' : mode;
+  if (['auto', 'cloud', 'local'].includes(normalized)) {
+    localStorage.setItem(MODE_KEY, normalized);
   }
   if (localUrl !== undefined) {
     const clean = String(localUrl || '').trim().replace(/\/+$/, '');
@@ -30,15 +42,16 @@ export function setBackendConfig(mode, localUrl) {
 }
 
 export async function checkLocalServerHealth(url = getLocalServerUrl()) {
+  if (!canReachLocalFromOrigin()) return { ok: false, skipped: true, error: 'HTTPS origin' };
   try {
     const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 3000);
+    const timer = setTimeout(() => ctrl.abort(), 2000);
     const res = await fetch(`${url}/api/health`, { signal: ctrl.signal });
     clearTimeout(timer);
     if (!res.ok) return { ok: false, error: `HTTP ${res.status}` };
     return await res.json();
   } catch (err) {
-    return { ok: false, error: err?.name === 'AbortError' ? 'เชื่อมต่อหมดเวลา (ตรวจสอบว่าเปิด npm run local แล้ว)' : err.message };
+    return { ok: false, error: err?.name === 'AbortError' ? 'เชื่อมต่อหมดเวลา (ตรวจสอบว่าเปิด npm run dev หรือ npm run local แล้ว)' : err.message };
   }
 }
 

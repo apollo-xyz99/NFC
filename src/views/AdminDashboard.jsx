@@ -166,7 +166,7 @@ export default function AdminDashboard({
   const initCfg = getSbConfig();
   const [cfgUrl, setCfgUrl] = useState(initCfg.url);
   const [cfgKey, setCfgKey] = useState(initCfg.key);
-  const [cfgMode, setCfgMode] = useState(initCfg.mode || 'cloud');
+  const [cfgMode, setCfgMode] = useState(initCfg.mode || 'auto');
   const [cfgLocalUrl, setCfgLocalUrl] = useState(initCfg.localUrl || 'http://localhost:3001');
   const [localHealth, setLocalHealth] = useState(null);
   const [syncBusy, setSyncBusy] = useState(false);
@@ -700,35 +700,43 @@ export default function AdminDashboard({
             </button>
           </form>
 
-          {/* Quick Plan B Switcher right on Login Card (works even if Supabase is down!) */}
+          {/* Quick Auto-Failover / Plan B Switcher right on Login Card */}
           <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex flex-col gap-2 text-[11px]">
             <div className="flex items-center justify-between gap-2">
               <span className="text-slate-500">
-                โหมดปัจจุบัน: <b className="text-slate-800 dark:text-slate-200">{cfgMode === 'local' ? '💻 Local ในเครื่อง (แผน 2)' : cfgMode === 'hybrid' ? '⚡ Hybrid (Cloud+คอม)' : '☁ Supabase Cloud'}</b>
+                โหมดปัจจุบัน: <b className="text-slate-800 dark:text-slate-200">{cfgMode === 'auto' ? '⚡ อัตโนมัติ (Cloud + คอมพยุงกันเอง)' : cfgMode === 'local' ? '💻 Local เท่านั้น (แผน 2)' : '☁ Supabase Cloud เท่านั้น'}</b>
               </span>
               <button
                 type="button"
                 onClick={() => {
-                  const next = cfgMode === 'local' ? 'cloud' : 'local';
+                  const next = cfgMode === 'auto' ? 'local' : 'auto';
                   setCfgMode(next);
                   resetSupabaseClient(undefined, undefined, next, cfgLocalUrl);
                   if (next === 'local') {
                     setEmail('admin@local');
                     setPassword('admin1234');
+                  } else {
+                    setEmail('');
+                    setPassword('');
                   }
-                  showToast(next === 'local' ? 'สลับเป็นโหมด Local ในเครื่องแล้ว (รัน npm.cmd run local)' : 'สลับกลับไปใช้ Supabase Cloud แล้ว', 'info');
+                  showToast(
+                    next === 'auto'
+                      ? 'สลับเป็นโหมดอัตโนมัติ (Cloud + คอมพยุงกันเอง) แล้ว — ล็อกอินได้ทั้งบัญชี Supabase หรือ admin@local'
+                      : 'สลับเป็นโหมด Local เท่านั้นแล้ว (admin@local / admin1234)',
+                    'info'
+                  );
                   onConfigChanged();
                 }}
-                className="text-teal-600 dark:text-teal-400 font-bold hover:underline cursor-pointer"
+                className="text-teal-600 dark:text-teal-400 font-bold hover:underline cursor-pointer flex-none"
               >
-                {cfgMode === 'local' ? 'กลับไปใช้ Supabase' : 'สลับเป็นโหมด Local (แผน 2)'}
+                {cfgMode === 'auto' ? 'บังคับใช้ Local เท่านั้น' : 'ใช้โหมดอัตโนมัติ (แนะนำ)'}
               </button>
             </div>
-            {cfgMode === 'local' && (
-              <p className="text-[10px] text-teal-700 dark:text-teal-300 bg-teal-50 dark:bg-teal-950/60 px-2.5 py-1.5 rounded-xl">
-                รหัสเริ่มต้น Local Admin: <b>admin@local</b> / <b>admin1234</b> (รันเซิร์ฟเวอร์ด้วย <code className="font-mono">npm.cmd run local</code>)
-              </p>
-            )}
+            <p className="text-[10px] text-teal-700 dark:text-teal-300 bg-teal-50 dark:bg-teal-950/60 px-2.5 py-1.5 rounded-xl">
+              {cfgMode === 'auto'
+                ? <>ล็อกอินด้วยบัญชี <b>Supabase</b> ตามปกติ (หากเน็ตล่ม ระบบจะสลับไปใช้คอมพยุงให้อัตโนมัติ หรือพิมพ์ <b>admin@local</b> / <b>admin1234</b> เมื่อรัน <code className="font-mono">npm.cmd run dev</code>)</>
+                : <>รหัสเริ่มต้น Local Admin: <b>admin@local</b> / <b>admin1234</b> (ต้องรัน <code className="font-mono">npm.cmd run dev</code> หรือ <code className="font-mono">npm.cmd run local</code>)</>}
+            </p>
           </div>
         </div>
       </div>
@@ -1315,9 +1323,9 @@ export default function AdminDashboard({
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
               {[
-                { id: 'cloud', title: '☁ Supabase Cloud', desc: 'ออนไลน์อย่างเดียว (เหมาะกับ Vercel)' },
-                { id: 'hybrid', title: '⚡ Hybrid (แนะนำ)', desc: 'เน็ตปกติใช้ Supabase • เน็ตล่มลงคอมแล้วซิงค์ขึ้นให้อัตโนมัติ' },
-                { id: 'local', title: '💻 Local จบในเครื่อง', desc: 'แผน 2 ฟรี 100% ไม่ง้อ Supabase / อินเทอร์เน็ต' },
+                { id: 'auto', title: '⚡ อัตโนมัติ (แนะนำ)', desc: 'ใช้ Supabase + คอมพยุงกันเองอัตโนมัติ อันหนึ่งล่มอีกอันรับช่วงต่อ พอฟื้นซิงค์กลับให้เอง' },
+                { id: 'local', title: '💻 Local เท่านั้น (แผน 2)', desc: 'บังคับจบในเครื่อง 100% ไม่ง้อ Supabase / อินเทอร์เน็ตตลอดไป' },
+                { id: 'cloud', title: '☁ Supabase เท่านั้น', desc: 'ใช้เฉพาะ Cloud (ปิดการเช็ค Local Server ในเครื่อง)' },
               ].map((m) => (
                 <button
                   key={m.id}
@@ -1419,7 +1427,7 @@ export default function AdminDashboard({
                 onClick={async () => {
                   const ok = await showConfirm({ title: 'คืนค่าเริ่มต้น', message: 'ต้องการคืนค่า URL, Key และโหมดกลับเป็นค่าเริ่มต้นใช่หรือไม่?', confirmType: 'warning' });
                   if (!ok) return;
-                  resetSupabaseClient(null, null, 'cloud', 'http://localhost:3001');
+                  resetSupabaseClient(null, null, 'auto', 'http://localhost:3001');
                   const def = getSbConfig();
                   setCfgUrl(def.url);
                   setCfgKey(def.key);
