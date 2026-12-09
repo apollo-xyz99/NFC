@@ -244,6 +244,72 @@ export async function getLocalPendingQueue() {
   }
 }
 
+// Preserve original work_date & scanned_at when syncing offline scans hours later
+export async function syncOfflineItemToCloud(cloudSb, item) {
+  const workDate = item.work_date || String(item.scanned_at || '').slice(0, 10);
+  const scannedAt = item.scanned_at;
+  const method = item.scan_type === 'QR' ? 'QR' : 'NFC';
+
+  // 1. Try direct timestamp-preserving upsert into attendance (requires Admin session on Supabase)
+  if (workDate && scannedAt) {
+    let stu = null;
+    if (item.student_code) {
+      const { data } = await cloudSb.from('students').select('id').eq('student_code', String(item.student_code).trim()).maybeSingle();
+      stu = data;
+    }
+    if (!stu && item.card_uid) {
+      const { data } = await cloudSb.from('students').select('id').eq('card_uid', String(item.card_uid).trim().toUpperCase()).maybeSingle();
+      stu = data;
+    }
+    if (stu?.id) {
+      const bkkHour = Number(
+        new Date(scannedAt).toLocaleTimeString('en-GB', { timeZone: 'Asia/Bangkok', hour: '2-digit', hour12: false })
+      );
+      const isAfternoon = Number.isFinite(bkkHour) && bkkHour >= 12;
+      const { data: existing } = await cloudSb
+        .from('attendance')
+        .select('id, time_in, time_out')
+        .eq('student_id', stu.id)
+        .eq('work_date', workDate)
+        .maybeSingle();
+
+      if (!isAfternoon) {
+        if (existing?.time_in) return { ok: true, mode: 'direct_already_in' };
+        const { error } = await cloudSb
+          .from('attendance')
+          .upsert({ student_id: stu.id, work_date: workDate, time_in: scannedAt, scan_method: method }, { onConflict: 'student_id,work_date' });
+        if (!error) return { ok: true, mode: 'direct_in' };
+      } else if (existing?.id && existing.time_in) {
+        if (existing.time_out) return { ok: true, mode: 'direct_already_out' };
+        const { error } = await cloudSb
+          .from('attendance')
+          .update({ time_out: scannedAt })
+          .eq('id', existing.id);
+        if (!error) return { ok: true, mode: 'direct_out' };
+      }
+    }
+  }
+
+  // 2. Fallback to RPC if direct attendance write was blocked (e.g. unauthenticated Kiosk)
+  const rpcCall =
+    method === 'QR' && item.student_code
+      ? cloudSb.rpc('record_qr_scan', { p_student_code: item.student_code })
+      : cloudSb.rpc('record_scan', { p_uid: item.card_uid });
+  const { data, error } = await rpcCall;
+  if (error) {
+    if (method === 'QR' && item.card_uid) {
+      const retry = await cloudSb.rpc('record_scan', { p_uid: item.card_uid });
+      if (retry.error) return { ok: false };
+      if (retry.data?.status === 'invalid_time') return { ok: false, reason: 'invalid_time' };
+      return { ok: true, mode: 'rpc_fallback' };
+    }
+    return { ok: false };
+  }
+  // Never drop a valid offline morning scan if RPC rejected it as invalid_time hours later
+  if (data?.status === 'invalid_time') return { ok: false, reason: 'invalid_time' };
+  return { ok: true, mode: 'rpc' };
+}
+
 // Sync all pending offline scans from Local PC SQLite up to Supabase Cloud
 export async function syncLocalQueueToSupabase(cloudSb) {
   const items = await getLocalPendingQueue();
@@ -253,21 +319,9 @@ export async function syncLocalQueueToSupabase(cloudSb) {
   let failed = 0;
   for (const item of items) {
     try {
-      const rpcCall =
-        item.scan_type === 'QR' && item.student_code
-          ? cloudSb.rpc('record_qr_scan', { p_student_code: item.student_code })
-          : cloudSb.rpc('record_scan', { p_uid: item.card_uid });
-      const { error } = await rpcCall;
-      if (error) {
-        // Fallback if record_qr_scan isn't deployed yet on cloud
-        if (item.scan_type === 'QR' && item.card_uid) {
-          const retry = await cloudSb.rpc('record_scan', { p_uid: item.card_uid });
-          if (retry.error) throw retry.error;
-        } else {
-          throw error;
-        }
-      }
-      syncedIds.push(item.id);
+      const res = await syncOfflineItemToCloud(cloudSb, item);
+      if (res.ok) syncedIds.push(item.id);
+      else failed++;
     } catch {
       failed++;
     }

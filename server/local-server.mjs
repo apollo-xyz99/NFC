@@ -276,6 +276,9 @@ function evaluateAttendanceScan(student, method, cardUidDisplay, queueForCloud =
     iso
   );
 
+  // Keep live_scans bounded (latest 200 rows) so SQLite stays compact over a full school year
+  db.prepare('DELETE FROM live_scans WHERE id NOT IN (SELECT id FROM live_scans ORDER BY id DESC LIMIT 200)').run();
+
   if (queueForCloud) {
     db.prepare(
       'INSERT INTO offline_sync_queue (scan_type, card_uid, student_code, work_date, scanned_at) VALUES (?, ?, ?, ?, ?)'
@@ -521,6 +524,7 @@ function handleDbQuery(body) {
 
   if (action === 'update') {
     const { sql: whereSql, args } = buildWhere(filters);
+    if (!whereSql) throw new Error('Refusing UPDATE without filter');
     const item = { ...data };
     if (table === 'students' && item.card_uid === '') item.card_uid = null;
     if (table === 'system_settings' && typeof item.value !== 'string') {
@@ -534,6 +538,7 @@ function handleDbQuery(body) {
 
   if (action === 'delete') {
     const { sql: whereSql, args } = buildWhere(filters);
+    if (!whereSql) throw new Error('Refusing DELETE without filter');
     db.prepare(`DELETE FROM ${table} ${whereSql}`).run(...args);
     return { data: null, error: null };
   }
@@ -581,6 +586,17 @@ const MIME = {
   '.webp': 'image/webp',
   '.glb': 'model/gltf-binary',
 };
+
+const ADMIN_RPCS = new Set(['set_time_simulation', 'quick_pair_nfc', 'purge_old_attendance', 'bulk_delete_cohort']);
+
+// shortcut: trusts loopback (127.0.0.1) for host-PC Hybrid sync; LAN clients must present Admin Bearer token
+function isAuthorizedAdmin(req) {
+  const auth = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '').trim();
+  if (auth && activeTokens.has(auth)) return true;
+  if (req.headers['x-enforce-auth'] === '1') return false;
+  const ip = req.socket?.remoteAddress || '';
+  return ip === '127.0.0.1' || ip === '::1' || ip === '::ffff:127.0.0.1';
+}
 
 const server = http.createServer(async (req, res) => {
   if (req.method === 'OPTIONS') {
@@ -635,9 +651,12 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { error: null });
     }
 
-    // 3. Generic Supabase-compatible DB Query
+    // 3. Generic Supabase-compatible DB Query (require Admin auth on all writes from LAN)
     if (pathname === '/api/db/query' && req.method === 'POST') {
       const body = JSON.parse((await readBody(req)).toString('utf8') || '{}');
+      if (body.action && body.action !== 'select' && !isAuthorizedAdmin(req)) {
+        return sendJson(res, 401, { data: null, error: { message: 'ต้องเข้าสู่ระบบ Local Admin ก่อนแก้ไขข้อมูลผ่านเครือข่าย LAN' } });
+      }
       const result = handleDbQuery(body);
       return sendJson(res, 200, result);
     }
@@ -645,6 +664,9 @@ const server = http.createServer(async (req, res) => {
     // 4. Supabase-compatible RPC endpoint (works for BOTH Frontend AND ESP32 sketch.ino!)
     if ((pathname.startsWith('/rest/v1/rpc/') || pathname.startsWith('/api/rpc/')) && req.method === 'POST') {
       const fnName = pathname.split('/').pop();
+      if (ADMIN_RPCS.has(fnName) && !isAuthorizedAdmin(req)) {
+        return sendJson(res, 401, { data: null, error: { message: 'ต้องเข้าสู่ระบบ Local Admin ก่อนเรียกใช้คำสั่งนี้' } });
+      }
       const body = JSON.parse((await readBody(req)).toString('utf8') || '{}');
       const data = handleRpc(fnName, body, req.headers);
       return sendJson(res, 200, pathname.startsWith('/rest/v1/rpc/') ? data : { data, error: null });
@@ -657,6 +679,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (pathname === '/api/sync/mark-synced' && req.method === 'POST') {
+      if (!isAuthorizedAdmin(req)) return sendJson(res, 401, { error: { message: 'Unauthorized' } });
       const body = JSON.parse((await readBody(req)).toString('utf8') || '{}');
       const ids = Array.isArray(body.ids) ? body.ids : [];
       const nowIso = bkkParts().isoStr;
@@ -668,6 +691,7 @@ const server = http.createServer(async (req, res) => {
 
     // 6. Local Student Photos Upload & Serve
     if (pathname.startsWith('/api/photos/') && req.method === 'POST') {
+      if (!isAuthorizedAdmin(req)) return sendJson(res, 401, { error: { message: 'Unauthorized' } });
       const safeName = path.basename(decodeURIComponent(pathname.slice('/api/photos/'.length)));
       if (!safeName || safeName.includes('..')) return sendJson(res, 400, { error: { message: 'Invalid filename' } });
       const buf = await readBody(req, 5 * 1024 * 1024);

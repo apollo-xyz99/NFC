@@ -89,6 +89,8 @@ export default function Navbar({
             <button
               type="button"
               onClick={() => setMenuOpen((o) => !o)}
+              aria-label="เปิดเมนูสลับหน้า"
+              aria-expanded={menuOpen}
               className="flex items-center gap-1.5 px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-slate-100 text-xs font-semibold cursor-pointer"
             >
               <CurrentIcon className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
@@ -123,6 +125,7 @@ export default function Navbar({
           <button
             type="button"
             onClick={onToggleDark}
+            aria-label={darkMode ? 'เปลี่ยนเป็นธีมสว่าง' : 'เปลี่ยนเป็นธีมมืด'}
             title={darkMode ? 'เปลี่ยนเป็นธีมสว่าง (Light Mode)' : 'เปลี่ยนเป็นธีมมืด (Dark Mode)'}
             className="p-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-amber-300 hover:bg-slate-100 dark:hover:bg-slate-700 transition cursor-pointer"
           >
@@ -133,6 +136,8 @@ export default function Navbar({
           <button
             type="button"
             onClick={onToggleSound}
+            aria-label={soundEnabled ? 'ปิดเสียงสแกน' : 'เปิดเสียงสแกน'}
+            aria-pressed={soundEnabled}
             title={soundEnabled ? 'ปิดเสียงสแกน' : 'เปิดเสียงสแกน'}
             className="p-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 transition cursor-pointer"
           >
@@ -143,6 +148,7 @@ export default function Navbar({
           <button
             type="button"
             onClick={toggleFullscreen}
+            aria-label="สลับโหมดเต็มหน้าจอ"
             title="เต็มหน้าจอ"
             className="hidden sm:flex p-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 transition cursor-pointer"
           >

@@ -18,6 +18,14 @@
   body {
     font-family: var(--font-sans);
   }
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible {
+    outline: 2px solid #0d9488;
+    outline-offset: 2px;
+  }
 }
 
 .custom-scroll::-webkit-scrollbar {

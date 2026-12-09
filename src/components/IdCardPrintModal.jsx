@@ -52,6 +52,14 @@ export default function IdCardPrintModal({ students = [], onClose, showToast }) 
     [filtered, selectedIds]
   );
 
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.key === 'Escape') onClose?.();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
   const toggleOne = (id) => {
     setSelectedIds((prev) => {
       const next = new Set(prev);
@@ -185,6 +193,9 @@ export default function IdCardPrintModal({ students = [], onClose, showToast }) 
 
   return (
     <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="พิมพ์บัตรนักเรียนพร้อม QR Code"
       className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 no-print"
       onClick={(e) => e.target === e.currentTarget && onClose()}
     >
@@ -200,7 +211,12 @@ export default function IdCardPrintModal({ students = [], onClose, showToast }) 
               จัดวางอัตโนมัติ 8 บัตร/หน้า A4 มีเส้นประตัดบัตร รูปถ่าย ชื่อ รหัส และ QR Code ครบในใบเดียว
             </p>
           </div>
-          <button type="button" onClick={onClose} className="p-1.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer">
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="ปิดหน้าต่างพิมพ์บัตร"
+            className="p-1.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+          >
             <X className="w-4 h-4" />
           </button>
         </div>

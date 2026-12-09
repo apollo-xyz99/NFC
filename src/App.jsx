@@ -846,6 +846,7 @@ export default function App() {
             onCamStateChange={setQrCamRunning}
             students={students}
             qrConfig={qrConfig}
+            soundEnabled={soundEnabled}
             onRunScan={handleRunScan}
             onRunQrScan={handleRunQrScan}
             showToast={showToast}

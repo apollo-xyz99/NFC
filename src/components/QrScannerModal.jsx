@@ -35,6 +35,7 @@ export default function QrScannerModal({
   onCamStateChange,
   students = [],
   qrConfig = DEFAULT_QR_CONFIG,
+  soundEnabled = true,
   onRunQrScan,
   onRunScan,
   showToast,
@@ -84,6 +85,16 @@ export default function QrScannerModal({
       videoRef.current.play?.();
     }
   }, [open, camActive]);
+
+  // Close modal on Escape (keeps background camera running if active)
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e) => {
+      if (e.key === 'Escape') onClose?.();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onClose]);
 
   useEffect(() => {
     if (!simStuId && students.length > 0) {
@@ -143,7 +154,7 @@ export default function QrScannerModal({
     try {
       const parsed = parseAndVerifyQrPayload(text, qrConfig);
       if (!parsed.ok) {
-        playBeep('error', true);
+        playBeep('error', soundEnabled);
         setLastResult({ ok: false, msg: parsed.message });
         setScanHint(parsed.message);
         showToast(parsed.message, 'error', 5000);
@@ -301,6 +312,9 @@ export default function QrScannerModal({
 
       {open && (
         <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="สแกนเช็คชื่อด้วย QR Code"
           className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 no-print"
           onClick={(e) => e.target === e.currentTarget && onClose()}
         >
@@ -322,7 +336,12 @@ export default function QrScannerModal({
             </h3>
             <p className="text-[11px] text-slate-500">รองรับกล้องมือถือ / OBS Virtual Camera / อัปโหลดรูป / จำลอง</p>
           </div>
-          <button type="button" onClick={onClose} className="p-1.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer">
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="ปิดหน้าต่างสแกน QR"
+            className="p-1.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+          >
             <X className="w-4 h-4" />
           </button>
         </div>

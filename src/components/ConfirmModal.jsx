@@ -1,7 +1,16 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { AlertTriangle, Trash2, UploadCloud, RotateCcw } from 'lucide-react';
 
 export default function ConfirmModal({ state, onChoice }) {
+  useEffect(() => {
+    if (!state?.open) return;
+    const onKey = (e) => {
+      if (e.key === 'Escape') onChoice(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [state?.open, onChoice]);
+
   if (!state?.open) return null;
 
   const {
@@ -31,6 +40,9 @@ export default function ConfirmModal({ state, onChoice }) {
 
   return (
     <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={title}
       className="fixed inset-0 z-[10000] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 no-print"
       onClick={(e) => e.target === e.currentTarget && onChoice(false)}
     >

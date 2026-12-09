@@ -3,7 +3,11 @@ import { CheckCircle2, AlertOctagon, AlertTriangle, Info, X } from 'lucide-react
 
 export default function ToastContainer({ toasts, onRemove }) {
   return (
-    <div className="fixed top-4 right-4 z-[9999] flex flex-col gap-2.5 max-w-sm w-[calc(100%-2rem)] pointer-events-none no-print">
+    <div
+      aria-live="polite"
+      aria-atomic="false"
+      className="fixed top-4 right-4 z-[9999] flex flex-col gap-2.5 max-w-sm w-[calc(100%-2rem)] pointer-events-none no-print"
+    >
       {toasts.map((t) => {
         const lines = String(t.message || '').split('\n').filter(Boolean);
         const title = lines[0] || '';
@@ -21,6 +25,7 @@ export default function ToastContainer({ toasts, onRemove }) {
         return (
           <div
             key={t.id}
+            role={t.type === 'error' ? 'alert' : 'status'}
             className={`pointer-events-auto p-3.5 rounded-2xl shadow-xl border flex items-start gap-3 animate-scaleUp text-xs ${styles.border}`}
           >
             <Icon className={`w-5 h-5 flex-none ${styles.color}`} />
@@ -35,6 +40,7 @@ export default function ToastContainer({ toasts, onRemove }) {
             <button
               type="button"
               onClick={() => onRemove(t.id)}
+              aria-label="ปิดการแจ้งเตือน"
               className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-0.5 rounded transition flex-none cursor-pointer"
             >
               <X className="w-3.5 h-3.5" />

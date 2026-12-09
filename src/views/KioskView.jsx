@@ -230,6 +230,7 @@ export default function KioskView({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
         {/* Scan Display Card */}
         <div
+          aria-live="polite"
           className={`lg:col-span-8 bg-white dark:bg-slate-900 rounded-3xl p-6 sm:p-8 border-2 shadow-sm transition-colors flex flex-col justify-center min-h-[380px] ${
             meta ? meta.borderCls : 'border-slate-200 dark:border-slate-800'
           }`}
