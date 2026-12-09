@@ -922,8 +922,10 @@ export default function AdminDashboard({
             darkMode={darkMode}
             students={students}
             timeSim={timeSim}
+            qrConfig={qrConfig}
             isAdmin={Boolean(adminUser)}
             onRunScan={onRunScan}
+            onRunQrScan={onRunQrScan}
             onSetTimeSim={onSetTimeSim}
             onResetSimDay={onResetSimDay}
             showToast={showToast}

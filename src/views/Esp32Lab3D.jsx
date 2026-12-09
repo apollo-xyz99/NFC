@@ -2,12 +2,14 @@ import React, { useState, useRef, useMemo, useEffect, Suspense } from 'react';
 import { Canvas, useFrame } from '@react-three/fiber';
 import { OrbitControls, useGLTF, ContactShadows, Environment, Lightformer, Html } from '@react-three/drei';
 import * as THREE from 'three';
+import QRCode from 'qrcode';
 import {
   Cpu, Radio, RotateCw, Code2, Shuffle, RotateCcw, Plus, Minus, RefreshCw,
   CreditCard, Terminal, Trash2, Clock, Sparkles, CheckCircle2, AlertTriangle, Tag,
-  Power, Wifi, WifiOff, HardDrive, Download,
+  Power, Wifi, WifiOff, HardDrive, Download, Camera, QrCode,
 } from 'lucide-react';
 import { getSbConfig } from '../lib/supabase';
+import { DEFAULT_QR_CONFIG, buildQrPayload, parseAndVerifyQrPayload } from '../lib/qrToken';
 import StudentPicker from '../components/StudentPicker';
 import TimeSimControls from '../components/TimeSimControls';
 
@@ -79,6 +81,40 @@ const WIRES = [
       [0.25, 1.18, 0.54],
       [1.42, 0.9, 0.25],
       [1.42, 0.57, 0.25],
+    ],
+  },
+  {
+    id: 'cam_5v',
+    label: '5V ➔ CAM 5V',
+    espPin: '5V OUT',
+    pnPin: 'CAM 5V',
+    role: 'ไฟเลี้ยง ESP32-CAM 5V (สายส้มแดง)',
+    color: '#f97316',
+    dotClass: 'bg-orange-500',
+    textClass: 'text-orange-600 dark:text-orange-400',
+    points: [
+      [-5.02, 0.34, 0.95],
+      [-4.2, 0.36, 1.85],
+      [-2.4, 0.42, 2.35],
+      [-0.55, 0.95, 2.18],
+      [-0.18, 0.66, 2.02],
+    ],
+  },
+  {
+    id: 'cam_gnd',
+    label: 'GND ➔ CAM GND',
+    espPin: 'GND',
+    pnPin: 'CAM GND',
+    role: 'กราวด์ ESP32-CAM (สายเทาดำ)',
+    color: '#334155',
+    dotClass: 'bg-slate-600',
+    textClass: 'text-slate-600 dark:text-slate-400',
+    points: [
+      [-5.02, 0.26, 1.12],
+      [-4.1, 0.28, 2.05],
+      [-2.35, 0.34, 2.52],
+      [-0.65, 0.85, 2.3],
+      [-0.36, 0.66, 2.02],
     ],
   },
 ];
@@ -591,10 +627,142 @@ function Esp32TactileButtons({ powerOn, bootMode, onPressEn, onPressBoot, showPi
   );
 }
 
+function QrPhone3D({ student, qrPayload, isScanning, onScanQr }) {
+  const groupRef = useRef();
+  const [phoneTex, setPhoneTex] = useState(null);
+
+  useEffect(() => {
+    let alive = true;
+    const draw = async () => {
+      const canvas = document.createElement('canvas');
+      canvas.width = 320;
+      canvas.height = 512;
+      const ctx = canvas.getContext('2d');
+
+      // Phone screen background
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(0, 0, 320, 512);
+      // Top teal status header
+      const grad = ctx.createLinearGradient(0, 0, 320, 0);
+      grad.addColorStop(0, '#0d9488');
+      grad.addColorStop(1, '#4f46e5');
+      ctx.fillStyle = grad;
+      ctx.fillRect(14, 18, 292, 62);
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 20px sans-serif';
+      ctx.fillText('SMART STUDENT QR', 56, 56);
+
+      // White QR card
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.roundRect(24, 98, 272, 286, 18);
+      ctx.fill();
+
+      try {
+        const qrCanvas = document.createElement('canvas');
+        await QRCode.toCanvas(qrCanvas, qrPayload || 'NFC_QR:DEMO', { width: 228, margin: 1 });
+        ctx.drawImage(qrCanvas, 46, 114, 228, 228);
+      } catch {}
+
+      ctx.fillStyle = '#0f766e';
+      ctx.font = 'bold 17px monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText(student?.student_code || '67219100009', 160, 368);
+
+      ctx.fillStyle = '#f8fafc';
+      ctx.font = 'bold 21px sans-serif';
+      ctx.fillText((student?.full_name || 'นักเรียนทดสอบ').slice(0, 20), 160, 424);
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = '16px sans-serif';
+      ctx.fillText(
+        String(qrPayload || '').startsWith('NFC_DQR:') ? 'Dynamic QR • คลิกสแกน' : 'Static QR • คลิกสแกน',
+        160,
+        458
+      );
+      ctx.textAlign = 'left';
+
+      if (!alive) return;
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      setPhoneTex((prev) => {
+        prev?.dispose();
+        return tex;
+      });
+    };
+    draw();
+    return () => { alive = false; };
+  }, [student?.full_name, student?.student_code, qrPayload]);
+
+  useEffect(() => () => phoneTex?.dispose(), [phoneTex]);
+
+  useFrame(({ clock }) => {
+    if (!groupRef.current) return;
+    const t = clock.getElapsedTime();
+    const targetY = isScanning ? 1.56 : 2.12 + Math.sin(t * 2.0 + 1.1) * 0.06;
+    const targetRotX = isScanning ? 0 : 0.22;
+    groupRef.current.position.y += (targetY - groupRef.current.position.y) * 0.16;
+    groupRef.current.rotation.x += (targetRotX - groupRef.current.rotation.x) * 0.16;
+  });
+
+  return (
+    <group
+      ref={groupRef}
+      position={[-0.9, 2.12, 2.76]}
+      onClick={(e) => {
+        e.stopPropagation();
+        onScanQr();
+      }}
+      onPointerOver={() => { document.body.style.cursor = 'pointer'; }}
+      onPointerOut={() => { document.body.style.cursor = 'auto'; }}
+    >
+      {/* Sleek Smartphone Frame */}
+      <mesh castShadow receiveShadow>
+        <boxGeometry args={[1.05, 0.08, 1.62]} />
+        <meshStandardMaterial color="#1e293b" roughness={0.28} metalness={0.55} />
+      </mesh>
+      {/* Bottom-facing Screen (faces the OV2640 camera lens directly!) */}
+      {phoneTex && (
+        <mesh position={[0, -0.043, 0]} rotation={[Math.PI / 2, 0, 0]}>
+          <planeGeometry args={[0.96, 1.52]} />
+          <meshStandardMaterial map={phoneTex} emissive="#ffffff" emissiveMap={phoneTex} emissiveIntensity={0.45} roughness={0.18} />
+        </mesh>
+      )}
+      {/* Top Preview Screen so user looking from above sees the QR clearly too! */}
+      {phoneTex && (
+        <mesh position={[0, 0.043, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+          <planeGeometry args={[0.96, 1.52]} />
+          <meshStandardMaterial map={phoneTex} emissive="#ffffff" emissiveMap={phoneTex} emissiveIntensity={0.38} roughness={0.18} />
+        </mesh>
+      )}
+    </group>
+  );
+}
+
+function QrScanBeam3D({ active }) {
+  const coneRef = useRef();
+  useFrame(({ clock }) => {
+    if (!coneRef.current) return;
+    if (!active) {
+      coneRef.current.scale.setScalar(0.001);
+      return;
+    }
+    const p = 0.88 + 0.12 * Math.sin(clock.getElapsedTime() * 14);
+    coneRef.current.scale.set(p, 1, p);
+  });
+  return (
+    <mesh ref={coneRef} position={[-0.9, 1.24, 2.76]} rotation={[Math.PI, 0, 0]}>
+      <coneGeometry args={[0.58, 0.56, 4, 1, true]} />
+      <meshBasicMaterial color="#10b981" transparent opacity={0.26} side={THREE.DoubleSide} depthWrite={false} />
+    </mesh>
+  );
+}
+
 function HardwareScene({
   darkMode,
   highlightedWire,
   isTapping,
+  isCamScanning,
+  camFlashOn,
   ledStatusColor,
   powerOn,
   wifiOnline,
@@ -602,7 +770,9 @@ function HardwareScene({
   offlineCount,
   student,
   uid,
+  qrPayload,
   onTap,
+  onScanQr,
   onTogglePower,
   onPressEn,
   onPressBoot,
@@ -721,6 +891,33 @@ function HardwareScene({
       <NfcStudentCard3D student={student} uid={uid} isTapping={isTapping} onTap={onTap} />
       <NfcWaveRings active={powerOn && !bootMode && isTapping} color={ledStatusColor === '#475569' ? '#14b8a6' : ledStatusColor} />
 
+      {/* Real PBR CAD Model 3: ESP32-CAM (OV2640 Camera Module + 5050 Flash LED) */}
+      <Suspense fallback={null}>
+        <CadModel
+          url="/models/esp32cam.glb?v=1"
+          position={[-0.2, 0.04, 2.75]}
+          normalizeLength={2.4}
+          onClick={(e) => {
+            e.stopPropagation();
+            onScanQr();
+          }}
+        />
+      </Suspense>
+
+      {/* ESP32-CAM High-Power 5050 White Flash SMD LED at exact CAD pos [-0.2+0.738, 0.04+0.67, 2.75-0.581] */}
+      <GlowingLed
+        position={[0.538, 0.72, 2.169]}
+        color={camFlashOn ? '#ffffff' : !wifiOnline ? '#f59e0b' : '#fef08a'}
+        active={powerOn && (camFlashOn || !wifiOnline)}
+        pulse={!camFlashOn && !wifiOnline}
+        intensity={camFlashOn ? 9.5 : 2.2}
+        lightPower={camFlashOn ? 3.4 : 0.45}
+      />
+
+      {/* 3D Smartphone Showing Student QR Code Above OV2640 Lens + Optical Scan Beam */}
+      <QrPhone3D student={student} qrPayload={qrPayload} isScanning={isCamScanning} onScanQr={onScanQr} />
+      <QrScanBeam3D active={powerOn && isCamScanning} />
+
       {/* Minimal Floating 3D Callouts Positioned Outside the Boards */}
       <Html position={[-2.2, 0.85, -1.65]} center distanceFactor={10} pointerEvents="none">
         <div className="px-2.5 py-1 rounded-xl bg-white/95 dark:bg-slate-900/95 border border-slate-200 dark:border-slate-700 shadow-md text-[10px] whitespace-nowrap select-none">
@@ -746,16 +943,25 @@ function HardwareScene({
         </div>
       </Html>
 
+      <Html position={[1.35, 0.65, 3.55]} center distanceFactor={10} pointerEvents="none">
+        <div className="px-2.5 py-1 rounded-xl bg-white/95 dark:bg-slate-900/95 border border-indigo-200 dark:border-indigo-800 shadow-md text-[10px] whitespace-nowrap select-none">
+          <div className="font-bold text-indigo-800 dark:text-indigo-300">ESP32-CAM (OV2640 QR)</div>
+          <div className="text-[9px] text-slate-500 dark:text-slate-400">
+            {!powerOn ? '⚡ NO POWER' : isCamScanning ? '📸 Flash ON • กำลังถอดรหัส QR...' : 'คลิกกล้อง/มือถือเพื่อสแกน QR'}
+          </div>
+        </div>
+      </Html>
+
       <OrbitControls
         ref={controlsRef}
         makeDefault
-        target={[-0.6, 0.45, 0]}
+        target={[-0.6, 0.45, 0.9]}
         enableDamping
         dampingFactor={0.08}
         autoRotate={autoRotate}
         autoRotateSpeed={1.2}
         minDistance={3.8}
-        maxDistance={17}
+        maxDistance={19}
         maxPolarAngle={Math.PI / 2 - 0.04}
       />
     </>
@@ -764,13 +970,16 @@ function HardwareScene({
 
 useGLTF.preload('/models/esp32.glb?v=2');
 useGLTF.preload('/models/pn532.glb?v=2');
+useGLTF.preload('/models/esp32cam.glb?v=1');
 
 export default function Esp32Lab3D({
   darkMode,
   students = [],
   timeSim,
+  qrConfig = DEFAULT_QR_CONFIG,
   isAdmin,
   onRunScan,
+  onRunQrScan,
   onSetTimeSim,
   onResetSimDay,
   showToast,
@@ -778,6 +987,8 @@ export default function Esp32Lab3D({
   const [selectedUid, setSelectedUid] = useState('');
   const [highlightedWire, setHighlightedWire] = useState(null);
   const [isTapping, setIsTapping] = useState(false);
+  const [isCamScanning, setIsCamScanning] = useState(false);
+  const [camFlashOn, setCamFlashOn] = useState(false);
   const [ledColor, setLedColor] = useState('#475569');
   const [autoRotate, setAutoRotate] = useState(false);
   const [showPins, setShowPins] = useState(true);
@@ -788,12 +999,13 @@ export default function Esp32Lab3D({
   const [syncingQueue, setSyncingQueue] = useState(false);
   const [lastScanResult, setLastScanResult] = useState(null);
   const [logs, setLogs] = useState([
-    '⚡ [5V POWER ON] แหล่งจ่ายไฟ 5V 2A พร้อมทำงาน',
+    '⚡ [5V POWER ON] แหล่งจ่ายไฟ 5V 2A พร้อมทำงาน (ESP32 + PN532 + ESP32-CAM)',
     'rst:0x1 (POWERON_RESET), boot:0x13 (SPI_FAST_FLASH_BOOT)',
     'LittleFS mounted (/offline_queue.jsonl: 0 pending)',
     'Found chip PN532 | Firmware ver. 1.6 (I2C: SDA=GPIO21, SCL=GPIO22)',
+    'Found OV2640 Camera Sensor (ESP32-CAM QR Decoder + Flash GPIO4 Ready)',
     '✔ WiFi เชื่อมต่อแล้ว IP: 192.168.1.105 (3D Hardware Lab)',
-    'ทดสอบ Supabase: HTTP 200 • พร้อมสแกนบัตร NFC',
+    'ทดสอบ Supabase: HTTP 200 • พร้อมสแกนบัตร NFC และกล้อง QR',
   ]);
   const controlsRef = useRef();
   const logBoxRef = useRef();
@@ -816,8 +1028,12 @@ export default function Esp32Lab3D({
 
   const pairedStudents = useMemo(() => students.filter((s) => s.card_uid), [students]);
   const activeStudent = useMemo(
-    () => students.find((s) => (s.card_uid || '').toUpperCase() === selectedUid.trim().toUpperCase()),
+    () => students.find((s) => (s.card_uid || '').toUpperCase() === selectedUid.trim().toUpperCase()) || students[0] || null,
     [students, selectedUid]
+  );
+  const liveQrPayload = useMemo(
+    () => (activeStudent ? buildQrPayload(activeStudent.student_code, qrConfig) : 'NFC_QR:DEMO'),
+    [activeStudent?.student_code, qrConfig?.mode, qrConfig?.ttl_sec, qrConfig?.secret]
   );
 
   const appendLog = (line) => setLogs((prev) => [...prev.slice(-80), line]);
@@ -831,12 +1047,15 @@ export default function Esp32Lab3D({
     const remaining = [];
     for (let i = 0; i < items.length; i++) {
       const item = items[i];
-      appendLog(`  ➔ [${i + 1}/${items.length}] Sync UID ${item.uid} (สแกนตอน ${item.time})...`);
-      const res = await onRunScan(item.uid);
+      appendLog(`  ➔ [${i + 1}/${items.length}] Sync ${item.type === 'QR' ? `QR ${item.studentCode}` : `UID ${item.uid}`} (สแกนตอน ${item.time})...`);
+      const res =
+        item.type === 'QR' && onRunQrScan
+          ? await onRunQrScan(item.studentCode, item.studentObj)
+          : await onRunScan(item.uid);
       if (res) {
         okCount++;
         setLastScanResult(res);
-        appendLog(`  ✔ HTTP 200 -> [${res.status}] ${res.full_name || item.uid}`);
+        appendLog(`  ✔ HTTP 200 -> [${res.status}] ${res.full_name || item.uid || item.studentCode}`);
       } else {
         remaining.push(item);
         appendLog(`  ✘ ซิงค์ไม่สำเร็จ เก็บไว้ในคิวต่อ`);
@@ -1010,10 +1229,71 @@ export default function Esp32Lab3D({
     setTimeout(() => setLedColor('#475569'), 2200);
   };
 
+  const handleCamScanQr = async () => {
+    if (!powerOn) {
+      appendLog('⚡ [ESP32-CAM] ไม่ตอบสนอง: แหล่งจ่ายไฟ 5V ปิดอยู่');
+      return showToast('ESP32-CAM ไม่มีไฟเลี้ยง! กรุณาเปิดสวิตช์ 5V Power Bank ก่อน', 'warning');
+    }
+    if (!activeStudent) {
+      return showToast('กรุณาเลือกนักเรียนก่อนจำลองสแกน QR ผ่าน ESP32-CAM', 'warning');
+    }
+    if (isCamScanning) return;
+
+    setIsCamScanning(true);
+    setCamFlashOn(true);
+    setTimeout(() => setCamFlashOn(false), 450);
+
+    const payload = buildQrPayload(activeStudent.student_code, qrConfig);
+    appendLog('----------------------------------------');
+    appendLog('[ESP32-CAM] GPIO4 Flash LED ON ➔ OV2640 Capture 320x240 Grayscale');
+    appendLog(`[ESP32-CAM] Quirc Decoded QR: ${payload}`);
+
+    const parsed = parseAndVerifyQrPayload(payload, qrConfig);
+    if (!parsed.ok) {
+      appendLog(`[ESP32-CAM] ⛔ ${parsed.message}`);
+      showToast(parsed.message, 'error');
+      setTimeout(() => setIsCamScanning(false), 650);
+      return;
+    }
+
+    if (!wifiOnline) {
+      const timeStr = new Date().toLocaleTimeString('th-TH', { hour12: false });
+      const entry = {
+        id: Date.now() + Math.random(),
+        type: 'QR',
+        studentCode: activeStudent.student_code,
+        studentObj: activeStudent,
+        uid: `QR-${activeStudent.student_code}`,
+        time: timeStr,
+        name: activeStudent.full_name,
+      };
+      setOfflineQueue((prev) => [...prev, entry]);
+      appendLog('⚠ [ESP32-CAM] WiFi OFFLINE ➔ บันทึก QR ลง LittleFS / microSD รอซิงค์');
+      setLastScanResult({
+        status: 'offline_queued',
+        full_name: activeStudent.full_name,
+        message: `ESP32-CAM เก็บ QR ลงคิว Offline รอซิงค์อัตโนมัติ (${offlineQueueRef.current.length + 1} รายการ)`,
+      });
+      showToast(`Wi-Fi หลุด: ESP32-CAM เก็บ QR ของ ${activeStudent.full_name} ลงคิวรอซิงค์แล้ว`, 'warning', 3200);
+      setTimeout(() => setIsCamScanning(false), 750);
+      return;
+    }
+
+    appendLog('[ESP32-CAM] POST /rest/v1/rpc/record_qr_scan');
+    const data = onRunQrScan ? await onRunQrScan(activeStudent.student_code, activeStudent) : null;
+    setLastScanResult(data);
+    if (data) {
+      appendLog(`HTTP 200 -> [${data.status}] ${data.message || ''}`);
+    } else {
+      appendLog('HTTP ERR -> ESP32-CAM ส่งข้อมูลไม่สำเร็จ');
+    }
+    setTimeout(() => setIsCamScanning(false), 750);
+  };
+
   const handleResetView = () => {
     if (!controlsRef.current) return;
-    controlsRef.current.object.position.set(4.8, 5.4, 7.6);
-    controlsRef.current.target.set(-0.6, 0.45, 0);
+    controlsRef.current.object.position.set(5.6, 6.2, 8.8);
+    controlsRef.current.target.set(-0.6, 0.45, 0.9);
     controlsRef.current.update();
   };
 
@@ -1128,11 +1408,13 @@ const char* SB_KEY    = "${key}";`;
           {/* Left: 3D Interactive CAD Viewport + Wiring Legend */}
           <div className="xl:col-span-7 p-4 sm:p-5 border-b xl:border-b-0 xl:border-r border-slate-200 dark:border-slate-800 space-y-4 bg-slate-50/40 dark:bg-slate-950/40">
             <div className="relative w-full h-[360px] sm:h-[420px] rounded-2xl overflow-hidden border border-slate-200 dark:border-slate-800 shadow-inner">
-              <Canvas shadows camera={{ position: [4.8, 5.4, 7.6], fov: 36 }}>
+              <Canvas shadows camera={{ position: [5.6, 6.2, 8.8], fov: 36 }}>
                 <HardwareScene
                   darkMode={darkMode}
                   highlightedWire={highlightedWire}
                   isTapping={isTapping}
+                  isCamScanning={isCamScanning}
+                  camFlashOn={camFlashOn}
                   ledStatusColor={ledColor}
                   powerOn={powerOn}
                   wifiOnline={wifiOnline}
@@ -1140,7 +1422,9 @@ const char* SB_KEY    = "${key}";`;
                   offlineCount={offlineQueue.length}
                   student={activeStudent}
                   uid={selectedUid}
+                  qrPayload={liveQrPayload}
                   onTap={handleTapCard}
+                  onScanQr={handleCamScanQr}
                   onTogglePower={handleTogglePower}
                   onPressEn={handleResetBoard}
                   onPressBoot={handlePressBoot}
@@ -1227,8 +1511,8 @@ const char* SB_KEY    = "${key}";`;
               </div>
             </div>
 
-            {/* Interactive 4-Wire Pinout Legend */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+            {/* Interactive 6-Wire Pinout Legend (I2C NFC + ESP32-CAM 5V) */}
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs">
               {WIRES.map((w) => (
                 <button
                   key={w.id}
@@ -1281,22 +1565,31 @@ const char* SB_KEY    = "${key}";`;
                   emptyText="ไม่พบนักเรียนที่มีบัตร NFC"
                 />
 
-                <div className="flex gap-2">
+                <div className="flex flex-wrap gap-2">
                   <input
                     type="text"
                     value={selectedUid}
                     onChange={(e) => setSelectedUid(e.target.value.toUpperCase())}
                     placeholder="พิมพ์ UID เช่น 32 ED 71 6C"
-                    className="flex-1 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 font-mono uppercase text-xs text-slate-800 dark:text-slate-100 focus:ring-2 focus:ring-teal-500 focus:outline-none"
+                    className="flex-1 min-w-[130px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 font-mono uppercase text-xs text-slate-800 dark:text-slate-100 focus:ring-2 focus:ring-teal-500 focus:outline-none"
                   />
                   <button
                     type="button"
                     onClick={handleTapCard}
                     disabled={isTapping}
-                    className="px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 disabled:opacity-60 text-white font-bold shadow-sm transition flex items-center gap-1.5 cursor-pointer flex-none"
+                    className="px-3.5 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 disabled:opacity-60 text-white font-bold shadow-sm transition flex items-center gap-1.5 cursor-pointer flex-none"
                   >
                     <Radio className={`w-4 h-4 ${isTapping ? 'animate-ping' : ''}`} />
-                    {isTapping ? 'กำลังแตะ...' : 'แตะบัตรเลย'}
+                    {isTapping ? 'กำลังแตะ...' : 'แตะ NFC'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleCamScanQr}
+                    disabled={isCamScanning}
+                    className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white font-bold shadow-sm transition flex items-center gap-1.5 cursor-pointer flex-none"
+                  >
+                    <Camera className={`w-4 h-4 ${isCamScanning ? 'animate-pulse' : ''}`} />
+                    {isCamScanning ? 'Flash ON...' : 'สแกน QR (CAM)'}
                   </button>
                 </div>
 

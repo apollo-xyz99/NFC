@@ -154,6 +154,8 @@ export default function SchoolToolsPanel({
   // Save Dynamic QR Anti-Screenshot Config
   const handleSaveQrConfig = async (overrideCfg) => {
     const next = overrideCfg || qrCfg;
+    // Apply immediately in-app so live camera enforces the rule right away
+    onQrConfigChange?.(next);
     setSavingQr(true);
     try {
       const sb = getSupabase();
@@ -161,15 +163,16 @@ export default function SchoolToolsPanel({
         .from('system_settings')
         .upsert({ key: 'qr_config', value: next }, { onConflict: 'key' });
       if (error) throw error;
-      onQrConfigChange?.(next);
       showToast(
         next.mode === 'dynamic'
-          ? `เปิดโหมด Dynamic QR กันแคปหน้าจอ (เปลี่ยนทุก ${next.ttl_sec} วิ)`
+          ? next.allow_static_cards
+            ? `เปิด Dynamic QR (${next.ttl_sec} วิ) + อนุญาตบัตรพิมพ์ A4`
+            : `เปิด Dynamic QR เข้มงวด (${next.ttl_sec} วิ) — บล็อก QR คงที่และภาพแคปทั้งหมด`
           : 'เปลี่ยนเป็นโหมด QR คงที่แล้ว',
         'success'
       );
     } catch (err) {
-      showToast('บันทึกการตั้งค่า QR ไม่สำเร็จ: ' + err.message, 'error');
+      showToast('บันทึกการตั้งค่า QR ลงฐานข้อมูลไม่สำเร็จ (มีผลเฉพาะหน้าจอนี้ชั่วคราว): ' + err.message, 'warning');
     } finally {
       setSavingQr(false);
     }

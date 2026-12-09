@@ -73,10 +73,19 @@ export function parseAndVerifyQrPayload(rawText, qrConfig = DEFAULT_QR_CONFIG, n
       return {
         ok: false,
         reason: 'static_blocked',
-        message: 'ระบบเปิดโหมด QR กันแคปหน้าจอ — กรุณาใช้ QR สดจากหน้าเว็บนักเรียนเท่านั้น',
+        message: '⛔ บล็อก QR คงที่ — ระบบเปิดโหมดกันแคปหน้าจอ (ต้องใช้ Dynamic QR สดจากหน้าเว็บนักเรียนเท่านั้น)',
       };
     }
     return { ok: true, kind: 'student_code', value: text.slice(7).trim(), dynamic: false };
+  }
+
+  // Raw static QR (plain student_code or raw UID without Dynamic signature) MUST ALSO be blocked in strict Dynamic mode!
+  if (cfg.mode === 'dynamic' && !cfg.allow_static_cards) {
+    return {
+      ok: false,
+      reason: 'static_blocked',
+      message: '⛔ บล็อก QR คงที่ — ระบบเปิดโหมดกันแคปหน้าจอ (ไม่รับ QR คงที่หรือรหัสธรรมดา)',
+    };
   }
 
   return { ok: true, kind: 'raw', value: text, dynamic: false };

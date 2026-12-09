@@ -3,6 +3,7 @@ import jsQR from 'jsqr';
 import QRCode from 'qrcode';
 import { QrCode, Camera, Image as ImageIcon, Zap, X, CheckCircle2, AlertTriangle, FlipHorizontal, Minimize2 } from 'lucide-react';
 import StudentPicker from './StudentPicker';
+import { playBeep } from '../lib/supabase';
 import { DEFAULT_QR_CONFIG, buildQrPayload, parseAndVerifyQrPayload } from '../lib/qrToken';
 
 function decodeCanvasWithFlip(canvas, ctx) {
@@ -142,8 +143,10 @@ export default function QrScannerModal({
     try {
       const parsed = parseAndVerifyQrPayload(text, qrConfig);
       if (!parsed.ok) {
+        playBeep('error', true);
         setLastResult({ ok: false, msg: parsed.message });
-        showToast(parsed.message, 'warning', 4500);
+        setScanHint(parsed.message);
+        showToast(parsed.message, 'error', 5000);
         return;
       }
 
